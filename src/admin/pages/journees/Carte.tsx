@@ -33,6 +33,7 @@ const PERIODES: { cle: Periode; label: string }[] = [
 
 const COULEUR_AVENIR = "#EC7735"; // orange de la charte
 const COULEUR_PASSEE = "#0CA6DF"; // cyan de la charte
+const CLE_NOMBRE = "avisdoc.journees.carte.nombre";
 
 // ── Localisation des lieux, gardée dans le navigateur ─────────────────────────
 // v4 (v3 : positions rangées par client et par lieu ; v4 : recherche dans le département du client) (une commune homonyme se départage par le client) ;
@@ -152,6 +153,22 @@ function Contenu() {
   const [periode, setPeriode] = useState<Periode>("tout");
   const [client, setClient] = useState("");
   const [requis, setRequis] = useState("");
+  // Nombre de journées dans les cercles (1 compris) : un réglage gardé dans le navigateur.
+  const [avecNombre, setAvecNombre] = useState(() => {
+    try {
+      return localStorage.getItem(CLE_NOMBRE) !== "non";
+    } catch {
+      return true;
+    }
+  });
+  const basculerNombre = (v: boolean) => {
+    setAvecNombre(v);
+    try {
+      localStorage.setItem(CLE_NOMBRE, v ? "oui" : "non");
+    } catch {
+      /* stockage indisponible : le réglage vaut pour cette visite */
+    }
+  };
 
   const toutes = useMemo(() => extraction?.journees ?? [], [extraction]);
   const clients = useMemo(() => compterPar(toutes, (j) => j.client).map((c) => c.cle), [toutes]);
@@ -233,9 +250,13 @@ function Contenu() {
               <span className="size-3 rounded-full" style={{ background: COULEUR_PASSEE }} /> Journées passées
             </span>
             <span>Un point = un client à un lieu · taille = nombre de journées · clic pour l'historique</span>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-avisdoc-ink">
+              <input type="checkbox" checked={avecNombre} onChange={(e) => basculerNombre(e.target.checked)} className="size-4 accent-[hsl(var(--avisdoc-teal))]" />
+              Nombre de journées dans les cercles
+            </label>
           </span>
         </div>
-        <CarteGoogle lieux={lieux} coords={coords} participants={participants} />
+        <CarteGoogle lieux={lieux} coords={coords} participants={participants} avecNombre={avecNombre} />
       </Card>
 
       {nonLocalises.length > 0 && (
@@ -252,10 +273,13 @@ function CarteGoogle({
   lieux,
   coords,
   participants,
+  avecNombre,
 }: {
   lieux: Lieu[];
   coords: Record<string, Coord>;
   participants: (j: JourneeDepistage) => string;
+  /** Afficher le nombre de journées dans chaque cercle, même 1. */
+  avecNombre: boolean;
 }) {
   const divRef = useRef<HTMLDivElement>(null);
   const carteRef = useRef<any>(null);
@@ -321,7 +345,7 @@ function CarteGoogle({
         map: carte,
         position: c,
         title: `${l.client} · ${l.nom} · ${n} journée${n > 1 ? "s" : ""}`,
-        label: n > 1 ? { text: String(n), color: "#ffffff", fontSize: "11px", fontWeight: "700" } : undefined,
+        label: avecNombre ? { text: String(n), color: "#ffffff", fontSize: "11px", fontWeight: "700" } : undefined,
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: 8 + 10 * Math.sqrt(n / max),
@@ -370,7 +394,7 @@ function CarteGoogle({
         if ((carte.getZoom() ?? 6) > 11) carte.setZoom(11);
       });
     }
-  }, [etat, lieux, coords, participants]);
+  }, [etat, lieux, coords, participants, avecNombre]);
 
   return (
     <div className="relative h-[560px]">
