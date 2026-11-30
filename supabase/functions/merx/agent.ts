@@ -5,7 +5,7 @@
 // Budget : une edge function Supabase tient 150 s (400 s en payant) ; on se borne à 120 s pour finir proprement.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { agencesDe, collectivitesNommees, headcountLabel, NATURES_COLLECTIVITES, lookup, searchByCriteria, TOUS_DEPARTEMENTS, type Company, type Criteria, type Establishment, type Found } from "./annuaire.ts";
+import { agencesDe, collectivitesNommees, duPublicDuCrm, headcountLabel, NAF_MUTUELLES, NATURES_COLLECTIVITES, lookup, searchByCriteria, TOUS_DEPARTEMENTS, type Company, type Criteria, type Establishment, type Found } from "./annuaire.ts";
 import {
   appendConversationMessage,
   claimRequest,
@@ -127,9 +127,6 @@ function dirigeantDuRegistre(company: Company | null): { name: string; role: str
     source: `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren}`,
   };
 }
-/** Mutuelles, complémentaires santé et assureurs : l'assurance (vie et hors vie), où l'annuaire les range. */
-const NAF_MUTUELLES = ["65.11Z", "65.12Z"];
-
 /** Ce que le CRM ajoute à la demande, pour que le modèle lise la zone et la taille dans le bon sens. */
 const CRITERES_DU_CRM: Record<string, string> = {
   collectivites: "CRM Collectivités Locales : la demande porte sur des collectivités (communes, départements, régions, intercommunalités), jamais sur des entreprises. Remplis « collectivites » avec les types nommés (« communes », « departements », « regions », « intercommunalites ») ; laisse-le vide s'il n'en nomme aucun. « Mairie » ou « ville » veut dire « communes ».\n\n",
@@ -655,8 +652,14 @@ async function runSearchSociete(sb: SupabaseClient, req: Demande, nom: string, z
   if (resultat.agences.length === 0 && resultat.echecs > 0) {
     throw new Error("l’annuaire des entreprises n’a pas répondu ; relancez dans quelques minutes");
   }
+  // Une société d'un autre public que celui du CRM n'y entre pas (Codex, 30/11) : un
+  // non-assureur en CRM Assurance Mutuelle, une collectivité en CRM Entreprise.
+  const horsPublic = resultat.agences.length - resultat.agences.filter((a) => duPublicDuCrm(a, req.crm)).length;
   // Une ville : ses agences à elle. S'il n'y en a pas, on le dit, sans élargir de soi-même.
-  let agences = resultat.agences;
+  let agences = resultat.agences.filter((a) => duPublicDuCrm(a, req.crm));
+  if (agences.length === 0 && horsPublic > 0) {
+    return { found: 0, message: `${nom} n’est pas du public de ce CRM : je ne l’y ajoute pas. Cherchez-la dans le CRM qui lui correspond.` };
+  }
   if (lue.ville) {
     const v = nuVille(lue.ville);
     const dansLaVille = agences.filter((a) => {
@@ -782,6 +785,11 @@ async function runSearch(sb: SupabaseClient, req: Demande, onUsage: (u: LlmUsage
     }
   }
 
+  // Le repli web ne sait pas vérifier le public d'une fiche (ni SIREN ni forme juridique) :
+  // en Collectivités et en Mutuelles, on s'en tient au registre (Codex, 30/11).
+  if (req.crm === "collectivites" || req.crm === "mutuelles") {
+    return { found: 0, message: "Je ne trouve rien au registre officiel pour cette demande. Reformulez-la (le type de collectivité ou d’organisme, la zone), ou demandez-moi une collectivité ou une mutuelle précise." };
+  }
   let out = await ask(`Demande du commercial : ${req.request}`);
   // Réponse de mémoire, sans recherche web (vu sur une demande très large) : une seconde chance.
   if (spent.webSearches === 0 && Date.now() - started < RETRY_BEFORE_MS) {

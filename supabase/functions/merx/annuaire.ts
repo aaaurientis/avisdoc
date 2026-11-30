@@ -239,12 +239,23 @@ export interface Criteria {
   natures?: string[] | null;
 }
 
+/** Assurance vie et hors vie : où l'annuaire range mutuelles, complémentaires santé et assureurs. */
+export const NAF_MUTUELLES = ["65.11Z", "65.12Z"];
+
+/** Cette entreprise du registre est-elle du public de ce CRM ? (Intermédiaire : toutes.) */
+export function duPublicDuCrm(c: Company, crm: string): boolean {
+  const collectivite = /^72(10|20|29|30|43|44|46|48)$/.test(String(c.registre?.natureJuridique ?? ""));
+  if (crm === "collectivites") return collectivite;
+  if (crm === "mutuelles") return NAF_MUTUELLES.includes(String(c.activityCode ?? ""));
+  if (crm === "demarcher") return !collectivite;
+  return true;
+}
+
 /** Les formes juridiques des collectivités, par type (annuaire réel, 30/11). */
 export const NATURES_COLLECTIVITES: Record<string, string[]> = {
-  // 7229 : les collectivités à statut particulier (Ville de Paris, Métropole de Lyon, Corse…).
-  communes: ["7210", "7229"],
-  departements: ["7220", "7229"],
-  regions: ["7230", "7229"],
+  communes: ["7210"],
+  departements: ["7220"],
+  regions: ["7230"],
   intercommunalites: ["7343", "7344", "7346", "7348"],
 };
 
@@ -451,7 +462,9 @@ export async function collectivitesNommees(nom: string): Promise<Found[]> {
     : type ? NATURES_COLLECTIVITES.intercommunalites
     : [];
   const p = new URLSearchParams({ q, est_collectivite_territoriale: "true", etat_administratif: "A", per_page: "10" });
-  if (natures.length) p.set("nature_juridique", natures.join(","));
+  // 7229 : les collectivités à statut particulier (Ville de Paris, Métropole de Lyon, Corse…),
+  // ajoutées seulement ici : une collectivité nommée se départage ensuite par son nom (Codex, 30/11).
+  if (natures.length) p.set("nature_juridique", [...natures, "7229"].join(","));
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`${BASE}/search?${p}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
     if (res?.status === 429 && attempt < 2) {
