@@ -688,15 +688,17 @@ Deno.serve(async (req: Request) => {
       if (conversationId) {
         const { data } = await sb
           .from("admin_merx_conversations")
-          .select("id, messages, owner_email")
+          .select("id, messages, owner_email, crm")
           .eq("id", conversationId)
           .maybeSingle();
         if (!data || data.owner_email.toLowerCase() !== email.toLowerCase()) return json({ error: "Conversation introuvable." }, 404);
+        // Une conversation reste dans son CRM (Olivier, 30/11) : on ne la poursuit pas depuis un autre.
+        if ((data.crm ?? "demarcher") !== crmDuChat) return json({ error: "Cette conversation appartient à un autre CRM : ouvrez une nouvelle conversation." }, 409);
         history = ((data.messages ?? []) as { role: "user" | "assistant"; content: string }[]).map((m) => ({ role: m.role, content: m.content }));
       } else {
         const { data, error } = await sb
           .from("admin_merx_conversations")
-          .insert({ owner_email: email, title: message.slice(0, 80), messages: [] })
+          .insert({ owner_email: email, title: message.slice(0, 80), messages: [], crm: crmDuChat })
           .select("id")
           .single();
         if (error) return json({ error: error.message }, 500);
