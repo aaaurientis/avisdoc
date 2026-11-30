@@ -48,6 +48,8 @@ export const ECRANS: EcranAide[] = [
       "Une société précise (« les agences Vinci en Gironde ») : Merx ne cherche que ses agences, une fiche par ville. À la fin, il vous propose d'élargir à des entreprises comparables, sans rien ajouter avant votre accord.",
       "Le micro permet de dicter sa question (une minute au plus).",
       "Vous pouvez aussi lui demander conseil sur une entreprise déjà trouvée : il relit sa fiche et les objections notées par l'équipe.",
+      "Une question de fait (« combien d'habitants à Charleville-Mézières ? », « qui est le maire ? ») : il répond tout de suite, avec sa source, sans lancer de recherche.",
+      "Chaque CRM a son public : Merx ne cherche que des entreprises dans le CRM Entreprise, que des collectivités dans le CRM Collectivités Locales, que des mutuelles et assureurs dans le CRM Assurance Mutuelle ; le CRM Intermédiaire cherche partout.",
       "« Vos conversations » garde vos 30 dernières conversations. Elles ne sont visibles que par vous.",
     ],
   },

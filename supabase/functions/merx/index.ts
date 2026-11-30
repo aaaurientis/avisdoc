@@ -23,13 +23,15 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { demandeSociete, runAgentTick } from "./agent.ts";
 import { admin } from "./db.ts";
 import { transcrire } from "./transcription.ts";
-import { chercherTerrain, lireFiche } from "./consulter.ts";
+import { chercherTerrain, lireFiche, populationCommune } from "./consulter.ts";
 import { causeLisible, complete, converse, model, type LlmUsage } from "./llm.ts";
 import {
   ACTIVITE_SCHEMA,
   ACTIVITE_SYSTEM,
   activitePrompt,
   type ActiviteOut,
+  CHAT_DU_CRM,
+  CHAT_FAITS,
   CHAT_SYSTEM,
   DEBRIEF_SCHEMA,
   DEBRIEF_SYSTEM,
@@ -704,10 +706,25 @@ Deno.serve(async (req: Request) => {
       // Merx répond ; s'il appelle l'outil, la demande est créée et traitée par un second appel de l'écran.
       let demandeId: string | null = null;
       const reply = await converse([...history, { role: "user", content: message }], {
-        system: CHAT_SYSTEM,
+        system: `${CHAT_SYSTEM}\n\n${CHAT_FAITS}\n\n${CHAT_DU_CRM[crmDuChat]}`,
         model: model("chat"),
         timeoutMs: CHAT_TIMEOUT_MS,
+        // Les questions de fait (population, maire, effectif…) : comme « Parler à Merx » sur une fiche.
+        webSearch: { maxUses: 3 },
         tools: [
+          {
+            name: "population_commune",
+            description: "La population officielle d'une commune française (source : État, geo.api.gouv.fr). À appeler dès qu'on te demande combien d'habitants compte une commune.",
+            inputSchema: {
+              type: "object",
+              additionalProperties: false,
+              required: ["commune"],
+              properties: {
+                commune: { type: "string", description: "Le nom de la commune (« Charleville-Mézières »)." },
+                departement: { type: "string", description: "Le code du département s'il est connu (« 08 »), pour départager deux homonymes. Sinon vide." },
+              },
+            },
+          },
           {
             name: "lancer_recherche",
             description:
@@ -786,6 +803,11 @@ Deno.serve(async (req: Request) => {
             if (error) return `La recherche n'a pas pu être enregistrée : ${error.message}`;
             demandeId = data.id;
             return `Recherche enregistrée : « ${demande} ». Elle est en cours ; ses résultats arriveront dans Prospection.`;
+          }
+
+          if (name === "population_commune") {
+            const p = (input ?? {}) as { commune?: string; departement?: string };
+            return await populationCommune(String(p.commune ?? ""), String(p.departement ?? ""));
           }
 
           if (name === "lire_fiche") {

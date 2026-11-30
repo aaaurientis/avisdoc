@@ -229,7 +229,35 @@ export interface Criteria {
   minHeadcount?: number | null;
   /** Effectif maximum (« de 20 à 249 »), en salariés. */
   maxHeadcount?: number | null;
+  /**
+   * Le public du CRM (Olivier, 30/11 : « chaque CRM bosse sur son public ») :
+   * « collectivites » = les seules collectivités territoriales, « entreprises » = tout
+   * sauf elles ; absent = sans filtre (CRM Intermédiaire).
+   */
+  public?: "collectivites" | "entreprises" | null;
+  /** Formes juridiques (7210 commune, 7220 département…) : vide = toutes. */
+  natures?: string[] | null;
 }
+
+/** Assurance vie et hors vie : où l'annuaire range mutuelles, complémentaires santé et assureurs. */
+export const NAF_MUTUELLES = ["65.11Z", "65.12Z"];
+
+/** Cette entreprise du registre est-elle du public de ce CRM ? (Intermédiaire : toutes.) */
+export function duPublicDuCrm(c: Company, crm: string): boolean {
+  const collectivite = /^72(10|20|29|30|43|44|46|48)$/.test(String(c.registre?.natureJuridique ?? ""));
+  if (crm === "collectivites") return collectivite;
+  if (crm === "mutuelles") return NAF_MUTUELLES.includes(String(c.activityCode ?? ""));
+  if (crm === "demarcher") return !collectivite;
+  return true;
+}
+
+/** Les formes juridiques des collectivités, par type (annuaire réel, 30/11). */
+export const NATURES_COLLECTIVITES: Record<string, string[]> = {
+  communes: ["7210"],
+  departements: ["7220"],
+  regions: ["7230"],
+  intercommunalites: ["7343", "7344", "7346", "7348"],
+};
 
 /** Ce que rend une recherche : les entreprises retenues, et celles qui ne sont plus là. */
 export interface SearchResult {
@@ -283,6 +311,9 @@ export async function searchByCriteria(c: Criteria, max = 100, dejaConnues: Set<
     const p = new URLSearchParams({ etat_administratif: "A", per_page: String(PER_PAGE), page: String(page) });
     if (c.nafCodes?.length) p.set("activite_principale", c.nafCodes.join(","));
     else if (c.section) p.set("section_activite_principale", c.section);
+    if (c.public === "collectivites") p.set("est_collectivite_territoriale", "true");
+    if (c.public === "entreprises") p.set("est_collectivite_territoriale", "false");
+    if (c.natures?.length) p.set("nature_juridique", c.natures.join(","));
     if (c.departments.length) p.set("departement", c.departments.join(","));
     if (avecEffectif && (c.minHeadcount || c.maxHeadcount)) {
       const bands = bandsFrom(c.minHeadcount ?? 0).filter((b) => !c.maxHeadcount || BAND_FLOOR[b] <= c.maxHeadcount);
@@ -317,7 +348,11 @@ export async function searchByCriteria(c: Criteria, max = 100, dejaConnues: Set<
       const company = toCompany(r);
       if (tailleInconnueSeulement && company.headcountBand && company.headcountBand !== "NN") continue;
       vus.add(r.siren);
-      const tous = ((r.matching_etablissements ?? []) as any[]).map(toEstablishment);
+      // Une collectivité : sa mairie, son hôtel du département… c'est-à-dire son siège, pas
+      // la première école ou le premier gymnase que l'annuaire rend parmi ses établissements.
+      const tous = c.public === "collectivites" && r.siege
+        ? [toEstablishment({ ...r.siege, est_siege: true })]
+        : ((r.matching_etablissements ?? []) as any[]).map(toEstablishment);
       const ouverts = tous.filter((e) => e.active && (!c.departments.length || (e.department !== null && c.departments.includes(e.department))));
       // Une zone demandée : il faut un établissement ouvert DANS la zone. Sans lui, on
       // n'affiche pas le siège d'ailleurs à sa place (audit du 19/10).
@@ -406,6 +441,47 @@ export function porteLeNom(demande: string, r: { nom_complet?: string; nom_raiso
     // Collé, mais en mots entiers : LAPOSTE pour « La Poste », jamais VINCIER pour « Vinci ».
     return cherches.every((m, i) => debut[i] === m) || mots.some((_, k) => mots.slice(0, k + 1).join("") === colle);
   });
+}
+
+/**
+ * Une collectivité nommée (« la mairie de Charleville-Mézières », « le département des
+ * Ardennes ») : la collectivité elle-même, par son siège. Ce n'est pas une société à
+ * agences — chercher ses « agences » rendait zéro (Olivier, 30/11, Charleville-Mézières).
+ */
+export async function collectivitesNommees(nom: string): Promise<Found[]> {
+  // « mairie de », « département des »… ne sont pas dans le nom cherché ; ils disent le TYPE
+  // de collectivité, qui départage : « le département des Ardennes » n'est pas « CC Ardennes
+  // Thiérache » (annuaire réel, 30/11).
+  const m = nom.match(/^\s*(?:la\s+|le\s+|l['’]\s*)?(mairie|ville|commune|conseil\s+municipal|conseil\s+d[ée]partemental|d[ée]partement|conseil\s+r[ée]gional|r[ée]gion|communaut[ée]\s+(?:de\s+communes|d['’]\s*agglom[ée]ration|urbaine)|agglom[ée]ration|m[ée]tropole)\s+(?:de\s+la\s+|de\s+l['’]\s*|du\s+|des\s+|de\s+|d['’]\s*)?/i);
+  const q = (m ? nom.slice(m[0].length) : nom).trim();
+  if (!q) return [];
+  const type = (m?.[1] ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const natures = /^(mairie|ville|commune|conseil municipal)$/.test(type) ? NATURES_COLLECTIVITES.communes
+    : /departement/.test(type) ? NATURES_COLLECTIVITES.departements
+    : /region/.test(type) ? NATURES_COLLECTIVITES.regions
+    : type ? NATURES_COLLECTIVITES.intercommunalites
+    : [];
+  const p = new URLSearchParams({ q, est_collectivite_territoriale: "true", etat_administratif: "A", per_page: "10" });
+  // 7229 : les collectivités à statut particulier (Ville de Paris, Métropole de Lyon, Corse…),
+  // ajoutées seulement ici : une collectivité nommée se départage ensuite par son nom (Codex, 30/11).
+  if (natures.length) p.set("nature_juridique", [...natures, "7229"].join(","));
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${BASE}/search?${p}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
+    if (res?.status === 429 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1_100));
+      continue;
+    }
+    if (!res?.ok) throw new Error("l’annuaire des entreprises n’a pas répondu");
+    const data = await res.json();
+    const cherches = motsDe(q);
+    // Le nom demandé doit se lire, mot pour mot, dans celui de la collectivité.
+    const lues = ((data.results ?? []) as any[]).filter((r) => r.siege && cherches.every((w) => motsDe(r.nom_complet ?? "").includes(w)));
+    // « la Marne » : DEPARTEMENT DE LA MARNE, pas aussi le Val-de-Marne et la Haute-Marne.
+    // Le nom exact, une fois retirés le type et les articles, l'emporte sur les homonymes.
+    const VIDES = new Set(["commune", "ville", "departement", "region", "de", "du", "des", "la", "le", "les", "l", "d"]);
+    const exactes = lues.filter((r) => motsDe(r.nom_complet ?? "").filter((w) => !VIDES.has(w)).join(" ") === cherches.filter((w) => !VIDES.has(w)).join(" "));
+    return (exactes.length ? exactes : lues).map((r) => ({ ...toCompany(r), localSites: [toEstablishment({ ...r.siege, est_siege: true })] }));
+  }
 }
 
 export interface AgencesTrouvees {
