@@ -5,7 +5,7 @@
 // Budget : une edge function Supabase tient 150 s (400 s en payant) ; on se borne à 120 s pour finir proprement.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { agencesDe, headcountLabel, lookup, searchByCriteria, TOUS_DEPARTEMENTS, type Company, type Criteria, type Establishment, type Found } from "./annuaire.ts";
+import { agencesDe, collectivitesNommees, headcountLabel, NATURES_COLLECTIVITES, lookup, searchByCriteria, TOUS_DEPARTEMENTS, type Company, type Criteria, type Establishment, type Found } from "./annuaire.ts";
 import {
   appendConversationMessage,
   claimRequest,
@@ -127,6 +127,14 @@ function dirigeantDuRegistre(company: Company | null): { name: string; role: str
     source: `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren}`,
   };
 }
+/** Mutuelles, complémentaires santé et assureurs : l'assurance (vie et hors vie), où l'annuaire les range. */
+const NAF_MUTUELLES = ["65.11Z", "65.12Z"];
+
+/** Ce que le CRM ajoute à la demande, pour que le modèle lise la zone et la taille dans le bon sens. */
+const CRITERES_DU_CRM: Record<string, string> = {
+  collectivites: "CRM Collectivités Locales : la demande porte sur des collectivités (communes, départements, régions, intercommunalités), jamais sur des entreprises. Remplis « collectivites » avec les types nommés (« communes », « departements », « regions », « intercommunalites ») ; laisse-le vide s'il n'en nomme aucun. « Mairie » ou « ville » veut dire « communes ».\n\n",
+  mutuelles: "CRM Assurance Mutuelle : la demande porte sur des mutuelles, complémentaires santé et assureurs.\n\n",
+};
 const department = (code: string) => (/^(\d{2}|2A|2B|97\d)$/.test(code.trim()) ? code.trim() : null);
 
 /**
@@ -136,27 +144,32 @@ const department = (code: string) => (/^(\d{2}|2A|2B|97\d)$/.test(code.trim()) ?
  * l'annuaire sait filtrer : une famille d'activités, des départements, un effectif.
  * On ne lui demande pas de trouver des entreprises : c'est le registre qui les a.
  */
-async function lireLesCriteres(demande: string, onUsage: (u: LlmUsage) => void): Promise<Criteria | null> {
+async function lireLesCriteres(demande: string, onUsage: (u: LlmUsage) => void, crm = "demarcher"): Promise<Criteria | null> {
   try {
-    const out = await complete<{ section: string; codes_naf: string[]; departements: string[]; effectif_min: number; effectif_max: number }>(
-      `Demande du commercial : ${demande}`,
+    const out = await complete<{ section: string; codes_naf: string[]; departements: string[]; effectif_min: number; effectif_max: number; collectivites: string[] }>(
+      `${CRITERES_DU_CRM[crm] ?? ""}Demande du commercial : ${demande}`,
       CRITERES_SCHEMA as unknown as Record<string, unknown>,
       { usage: "recherche", system: CRITERES_SYSTEM, onUsage, timeoutMs: 25_000 },
     );
     const departments = (out.departements ?? []).map((d) => department(d)).filter((d): d is string => d !== null);
     const nafCodes = (out.codes_naf ?? []).filter((c) => /^\d{2}\.\d{2}[A-Z]?$/.test(c.trim()));
     const section = /^[A-U]$/.test((out.section ?? "").trim()) ? out.section.trim() : null;
+    const minHeadcount = out.effectif_min > 0 ? out.effectif_min : null;
+    const maxHeadcount = out.effectif_max > 0 ? out.effectif_max : null;
+    // Chaque CRM cherche son public, quoi que le modèle ait lu (Olivier, 30/11). La règle
+    // est dans le code : une consigne seule se laisse contourner par une phrase ambiguë.
+    if (crm === "collectivites") {
+      const natures = (out.collectivites ?? []).flatMap((t) => NATURES_COLLECTIVITES[t] ?? []);
+      return { section: null, nafCodes: [], departments, minHeadcount, maxHeadcount, public: "collectivites", natures };
+    }
+    if (crm === "mutuelles") {
+      return { section: null, nafCodes: NAF_MUTUELLES, departments, minHeadcount, maxHeadcount };
+    }
     // Le métier est indispensable ; la zone ne l'est pas. Une liste de départements
     // vide vaut « toute la France » — le registre accepte de chercher sans zone, et
     // une région n'est rien d'autre qu'une poignée de départements.
     if (!nafCodes.length && !section) return null;
-    return {
-      section,
-      nafCodes,
-      departments,
-      minHeadcount: out.effectif_min > 0 ? out.effectif_min : null,
-      maxHeadcount: out.effectif_max > 0 ? out.effectif_max : null,
-    };
+    return { section, nafCodes, departments, minHeadcount, maxHeadcount, public: crm === "demarcher" ? "entreprises" : null };
   } catch {
     return null; // le registre est un bonus : s'il échoue, la recherche web prend le relais
   }
@@ -601,12 +614,33 @@ export const societeDe = (demande: string): { nom: string; zone: string } | null
   return m ? { nom: m[1], zone: m[2] === "toute la France" ? "" : m[2] } : null;
 };
 
+/** Une collectivité nommée, en CRM Collectivités : sa fiche à elle, par son siège (Olivier, 30/11). */
+async function runCollectiviteNommee(sb: SupabaseClient, req: Demande, nom: string) {
+  const trouvees = await collectivitesNommees(nom);
+  if (trouvees.length === 0) {
+    return { found: 0, message: `Je ne trouve aucune collectivité nommée « ${nom} » au registre officiel. Redites-moi son nom exact (la commune, le département…).` };
+  }
+  const connues = await identitesConnues(sb);
+  const nouvelles = trouvees.filter((c) => !connues.sirens.has(String(c.siren)));
+  if (nouvelles.length === 0) {
+    return { found: 0, message: `${trouvees.map((c) => c.name).join(", ")} : déjà dans vos fiches.` };
+  }
+  const fiches = await versFiches(nouvelles.slice(0, 10), 30_000);
+  const inserted = await insertLightProspects(sb, req.id, req.requestedBy, fiches, { crm: req.crm });
+  return {
+    found: inserted,
+    message: `${inserted} collectivité${inserted > 1 ? "s" : ""} ajoutée${inserted > 1 ? "s" : ""} en Prospection : ${nouvelles.slice(0, 10).map((c) => c.name).join(", ")}.`,
+  };
+}
+
 /**
  * Les agences d'une société nommée — elles seules (Olivier, 19/10). Jamais de repli
  * sur le métier : si la société n'a pas d'agence dans la zone, on le dit, et on
  * PROPOSE d'élargir ; c'est le commercial qui décide.
  */
 async function runSearchSociete(sb: SupabaseClient, req: Demande, nom: string, zone: string, onUsage: (u: LlmUsage) => void) {
+  // CRM Collectivités : une collectivité nommée n'a pas d'« agences » ; c'est elle qu'on veut.
+  if (req.crm === "collectivites") return await runCollectiviteNommee(sb, req, nom);
   // Sans zone : toute la France. Avec une zone : ses départements, et sa ville si c'en est une.
   const debut = Date.now();
   const lue = zone ? await lireLaZone(zone, onUsage) : { departements: [], ville: "" };
@@ -702,7 +736,7 @@ async function runSearch(sb: SupabaseClient, req: Demande, onUsage: (u: LlmUsage
     spent.inputTokens += u.inputTokens;
     spent.outputTokens += u.outputTokens;
     onUsage({ ...spent });
-  });
+  }, req.crm);
   if (criteres) {
     // On en lit davantage qu'on n'en veut : celles qu'il a déjà sont écartées AVANT
     // l'enrichissement payant, et « les 100 suivantes » prend vraiment les suivantes.

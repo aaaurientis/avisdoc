@@ -40,7 +40,15 @@ offre, points à vérifier. Un approfondissement n'efface jamais une donnée dé
 
 **Converser** (Opus 5) avec trois outils : `lancer_recherche`, `lire_fiche` — il relit la fiche
 avant de conseiller sur une entreprise — et `chercher_dans_le_terrain`, qui puise dans les
-objections déjà entendues et les arguments qui ont porté.
+objections déjà entendues et les arguments qui ont porté. Pour une question de fait
+(population, maire, effectif), `population_commune` (API Géo de l'État) ou une recherche web
+(3 au plus), réponse sourcée, sans lancer de recherche de prospects.
+
+**Un public par CRM** (30/11) : Entreprise ne cherche que des entreprises (hors collectivités),
+Collectivités Locales que des collectivités territoriales (par leur siège ; une collectivité
+nommée donne sa seule fiche), Assurance Mutuelle que l'assurance (NAF 65.11Z, 65.12Z),
+Intermédiaire sans filtre. Le filtre est dans le code (`lireLesCriteres`), la consigne du chat
+suit (`CHAT_DU_CRM`).
 
 **Rédiger** un e-mail de premier contact (Sonnet 5), pour un prospect ou pour une fiche client.
 Toujours un brouillon, jamais envoyé sans relecture.

@@ -152,3 +152,27 @@ export async function chercherTerrain(sb: SupabaseClient, sujet: string): Promis
   }
   return bouts.join("\n\n");
 }
+
+/**
+ * La population officielle d'une commune (API Géo de l'État, gratuite, sans clé).
+ * « Combien d'habitants à Charleville-Mézières ? » restait sans réponse (Olivier, 30/11).
+ */
+export async function populationCommune(commune: string, departement = ""): Promise<string> {
+  const nom = commune.trim();
+  if (!nom) return "Aucune commune donnée.";
+  const p = new URLSearchParams({ nom, fields: "nom,code,population,codeDepartement", boost: "population", limit: "5" });
+  if (/^(\d{2}|2A|2B|97\d)$/.test(departement.trim())) p.set("codeDepartement", departement.trim());
+  try {
+    // Une seconde tentative : une coupure isolée ne doit pas renvoyer le commercial vers le web.
+    const appeler = () => fetch(`https://geo.api.gouv.fr/communes?${p}`, { signal: AbortSignal.timeout(8_000) });
+    const res = await appeler().catch(() => appeler());
+    if (!res.ok) return "Le service officiel des communes n'a pas répondu : cherche sur le web.";
+    const communes = (await res.json()) as { nom: string; code: string; population?: number; codeDepartement: string }[];
+    if (!communes.length) return `Aucune commune nommée « ${nom} » au référentiel officiel.`;
+    return communes
+      .map((c) => `${c.nom} (${c.codeDepartement}, code INSEE ${c.code}) : ${c.population != null ? `${c.population.toLocaleString("fr-FR")} habitants` : "population non publiée"}`)
+      .join("\n") + "\nSource : population légale INSEE, via geo.api.gouv.fr.";
+  } catch {
+    return "Le service officiel des communes n'a pas répondu : cherche sur le web.";
+  }
+}
