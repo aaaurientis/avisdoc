@@ -151,10 +151,17 @@ export default function Rapport() {
     const client = params.get("client") ?? "";
     const devis = params.get("devis") ?? "";
     const tousDevis = params.get("tous_devis") === "1";
-    const journees = toutes.filter((j) => j.client === client && (tousDevis || j.devis === devis)).sort((a, b) => a.date.localeCompare(b.date));
+    // Période choisie dans la Vue globale : seules les journées entre ces dates (bornes incluses).
+    const du = params.get("du");
+    const au = params.get("au");
+    const journees = toutes
+      .filter((j) => j.client === client && (tousDevis || j.devis === devis))
+      .filter((j) => (!du || j.date >= du) && (!au || j.date <= au))
+      .sort((a, b) => a.date.localeCompare(b.date));
     const nbDevis = new Set(journees.map((j) => j.devis)).size;
     const sousTitre = tousDevis ? `Tous les contrats${nbDevis > 1 ? ` (${nbDevis} devis)` : ""}` : devis ? `Devis ${devis}` : "";
-    return journees.length ? { titre: client, sousTitre, journees, uneJournee: false } : null;
+    const periode = du || au ? { du, au } : undefined;
+    return journees.length ? { titre: client, sousTitre, journees, uneJournee: false, periode } : null;
   }, [extraction, params]);
 
   const lignes = useMemo(
@@ -304,7 +311,7 @@ function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], date
           [`${pct(r.delais.sous48h, r.delais.mesures)} %`, "des avis rendus en moins de 48 h"],
         ]
       : null,
-    journees: portee.uneJournee ? null : tableauJournees(lignes).map((l) => ({ date: l.date, lieu: l.lieu, avis: nb(l.avis), niveau: l.niveau })),
+    journees: portee.uneJournee ? null : tableauJournees(lignes).map((l) => ({ date: l.date, lieu: l.lieu, avis: nb(l.avis), suivi: l.suivi, niveau: l.niveau })),
     note: `Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_RAPPORT} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
     moisEdition: capitaliser(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })),
   };
@@ -318,7 +325,13 @@ function nomDuRapport(portee: Portee): string {
   const j = portee.journees[0];
   const morceaux = portee.uneJournee
     ? ["AvisDoc", "Bilan de la journée", portee.titre, j?.date, j?.lieu]
-    : ["AvisDoc", "Bilan des journées", portee.titre, portee.sousTitre.replace(/^Devis /, ""), auj];
+    : [
+        "AvisDoc",
+        "Bilan des journées",
+        portee.titre,
+        portee.sousTitre.replace(/^Devis /, ""),
+        portee.periode ? `${portee.periode.du ?? "debut"} au ${portee.periode.au ?? auj}` : auj,
+      ];
   return morceaux
     .filter(Boolean)
     .join(" - ")
@@ -335,8 +348,28 @@ interface LigneTableau {
   date: string;
   lieu: string;
   avis: number;
+  /** Patients nécessitant un suivi, « n · x % » ; « — » sur 20 dossiers ou moins (AIPD). */
+  suivi: string;
   /** 1 : créneau d'une journée regroupée, affiché sous sa journée principale. */
   niveau: 0 | 1;
+}
+
+/**
+ * Patients nécessitant un suivi : avis qui conseillent une consultation ou une exérèse, sur les avis
+ * dont la recommandation est renseignée. Rien sur 20 dossiers ou moins : règle de l'AIPD.
+ */
+function suiviDe(avis: Expertise[]): string {
+  const uniques = [...new Map(avis.map((e) => [e.id, e])).values()];
+  if (!rapportPossible(uniques.length)) return "—";
+  let n = 0;
+  let renseignes = 0;
+  for (const e of uniques) {
+    const i = issueDe(e);
+    if (!i) continue;
+    renseignes++;
+    if (i !== "non-indispensable") n++;
+  }
+  return renseignes ? `${nb(n)} · ${pct(n, renseignes)} %` : "—";
 }
 
 const compterAvis = (ls: Ligne[]) => new Set(ls.flatMap((l) => l.avis.map((e) => e.id))).size;
@@ -345,7 +378,7 @@ function tableauJournees(lignes: Ligne[]): LigneTableau[] {
   const parJ = new Map(lignes.map((l) => [l.j, l]));
   return blocsJournees(lignes.map((l) => l.j)).flatMap((b) => {
     const ls = b.journees.map((j) => parJ.get(j) as Ligne);
-    if (ls.length === 1) return [{ cle: cleJournee(ls[0].j), date: jourCourt(ls[0].j.date), lieu: ls[0].j.lieu, avis: ls[0].avis.length, niveau: 0 as const }];
+    if (ls.length === 1) return [{ cle: cleJournee(ls[0].j), date: jourCourt(ls[0].j.date), lieu: ls[0].j.lieu, avis: ls[0].avis.length, suivi: suiviDe(ls[0].avis), niveau: 0 as const }];
     const debut = ls[0].j.date;
     const fin = ls[ls.length - 1].j.date;
     const lieux = [...new Set(ls.map((l) => l.j.lieu))];
@@ -354,9 +387,10 @@ function tableauJournees(lignes: Ligne[]): LigneTableau[] {
       date: datesRegroupement([debut, fin]),
       lieu: `${lieux[0]}${lieux.length > 1 ? ` (+${lieux.length - 1})` : ""} · ${ls.length} créneaux`,
       avis: compterAvis(ls),
+      suivi: suiviDe(ls.flatMap((l) => l.avis)),
       niveau: 0,
     };
-    return [principale, ...ls.map((l, i) => ({ cle: `${b.groupe}#${i}`, date: jourCourt(l.j.date), lieu: l.j.lieu, avis: l.avis.length, niveau: 1 as const }))];
+    return [principale, ...ls.map((l, i) => ({ cle: `${b.groupe}#${i}`, date: jourCourt(l.j.date), lieu: l.j.lieu, avis: l.avis.length, suivi: suiviDe(l.avis), niveau: 1 as const }))];
   });
 }
 
@@ -368,6 +402,8 @@ interface Portee {
   sousTitre: string;
   journees: JourneeDepistage[];
   uneJournee: boolean;
+  /** Période choisie dans la Vue globale, si elle a été restreinte. */
+  periode?: { du: string | null; au: string | null };
 }
 
 function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Ligne[]; avis: Expertise[]; dateExport: string }) {
@@ -502,6 +538,7 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
               <tr style={{ background: C.marine, color: "#fff" }}>
                 <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Date</th>
                 <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Lieu</th>
+                <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Suivi nécessaire</th>
                 <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Avis rendus</th>
               </tr>
             </thead>
@@ -518,6 +555,7 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
                 >
                   <td style={{ padding: l.niveau ? "3px 10px 3px 24px" : "5px 10px" }}>{l.niveau ? `└ ${l.date}` : l.date}</td>
                   <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px" }}>{l.lieu}</td>
+                  <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px", textAlign: "right", whiteSpace: "nowrap" }}>{l.suivi}</td>
                   <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px", textAlign: "right", fontWeight: l.niveau ? 400 : 600 }}>{nb(l.avis)}</td>
                 </tr>
               ))}

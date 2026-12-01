@@ -343,6 +343,50 @@ export function dansLaPeriode(journees: JourneeDepistage[], periode: Periode, au
   return journees.filter((j) => j.date >= borne);
 }
 
+/** Une période par ses bornes (AAAA-MM-JJ, incluses) ; null = sans borne de ce côté. */
+export interface Plage {
+  debut: string | null;
+  fin: string | null;
+}
+
+/** Les choix de période de la Vue globale : les raccourcis, ou deux dates. */
+export type ChoixPeriode = Periode | "annee" | "anneePrecedente" | "dates";
+
+/** La plage d'un choix de période. « 30 j / 90 j / 12 mois » : les jours écoulés et ce qui vient. */
+export function plageDe(choix: ChoixPeriode, dates: Plage = { debut: null, fin: null }, aujourdhui = aujourdhuiISO()): Plage {
+  const an = Number(aujourdhui.slice(0, 4));
+  switch (choix) {
+    case "tout":
+      return { debut: null, fin: null };
+    case "avenir":
+      return { debut: aujourdhui, fin: null };
+    case "30j":
+      return { debut: decaler(aujourdhui, -30), fin: null };
+    case "90j":
+      return { debut: decaler(aujourdhui, -90), fin: null };
+    case "12m":
+      return { debut: decaler(aujourdhui, -365), fin: null };
+    case "annee":
+      return { debut: `${an}-01-01`, fin: `${an}-12-31` };
+    case "anneePrecedente":
+      return { debut: `${an - 1}-01-01`, fin: `${an - 1}-12-31` };
+    case "dates": {
+      // Dates saisies à l'envers : on les remet dans l'ordre.
+      const { debut, fin } = dates;
+      return debut && fin && debut > fin ? { debut: fin, fin: debut } : { debut: debut || null, fin: fin || null };
+    }
+  }
+}
+
+/** Ce qui tombe dans la plage, d'après une date AAAA-MM-JJ (ou le début d'une date-heure). */
+export function dansLaPlage<T>(liste: T[], plage: Plage, dateDe: (x: T) => string): T[] {
+  if (!plage.debut && !plage.fin) return liste;
+  return liste.filter((x) => {
+    const d = dateDe(x).slice(0, 10);
+    return !!d && (!plage.debut || d >= plage.debut) && (!plage.fin || d <= plage.fin);
+  });
+}
+
 export interface Compte {
   cle: string;
   nombre: number;
