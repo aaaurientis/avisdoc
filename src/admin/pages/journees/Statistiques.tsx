@@ -6,33 +6,40 @@
 import { useMemo, useState } from "react";
 import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
-import { cleJournee } from "../../lib/expertises";
+import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles, type Expertise } from "../../lib/expertises";
 import { BoutonRapport, ouvrirRapport } from "./ExpertisesJournee";
 import { PartieExpertises, PartieLien, Titre } from "./VueGlobaleParties";
 import {
   aujourdhuiISO,
   compterPar,
   contrats,
-  dansLaPeriode,
+  dansLaPlage,
   estPassee,
+  plageDe,
   nbJournees,
   parMois,
   preparation,
+  type ChoixPeriode,
   type JourneeDepistage,
-  type Periode,
+  type Plage,
 } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { requisMasque } from "../../lib/masquage";
 import { AxeMois, CadreJournees, Choix, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro, { nomPro } from "../../components/NomPro";
 
-const PERIODES: { cle: Periode; label: string }[] = [
+const PERIODES: { cle: ChoixPeriode; label: string }[] = [
   { cle: "avenir", label: "À venir" },
   { cle: "30j", label: "30 jours" },
   { cle: "90j", label: "90 jours" },
   { cle: "12m", label: "12 mois" },
+  { cle: "annee", label: "Cette année" },
+  { cle: "anneePrecedente", label: "Année dernière" },
   { cle: "tout", label: "Tout" },
+  { cle: "dates", label: "Dates…" },
 ];
+
+const SANS_BORNE: Plage = { debut: null, fin: null };
 
 type Axe = "requis" | "requerant" | "lieu" | "client" | "typologie";
 const AXES: { cle: Axe; label: string }[] = [
@@ -55,7 +62,10 @@ export default function Statistiques() {
 
 function Contenu() {
   const { extraction } = useJournees();
-  const [periode, setPeriode] = useState<Periode>("tout");
+  // Période : un raccourci, ou deux dates (« Dates… »). Elle s'applique aux trois parties et au rapport.
+  const [choix, setChoix] = useState<ChoixPeriode>("tout");
+  const [dates, setDates] = useState<Plage>(SANS_BORNE);
+  const plage = useMemo(() => plageDe(choix, dates), [choix, dates]);
   const [client, setClient] = useState("");
   const [requis, setRequis] = useState("");
   const [axe, setAxe] = useState<Axe>("requis");
@@ -65,8 +75,8 @@ function Contenu() {
   // Requis masqués (Admin › Réglages › Statistiques) : absents des listes.
   const lesRequis = useMemo(() => compterPar(toutes, (j) => j.requis).map((c) => c.cle).filter((r) => !requisMasque(r)), [toutes]);
   const journees = useMemo(
-    () => dansLaPeriode(toutes, periode).filter((j) => (!client || j.client === client) && (!requis || j.requis === requis)),
-    [toutes, periode, client, requis],
+    () => dansLaPlage(toutes, plage, (j) => j.date).filter((j) => (!client || j.client === client) && (!requis || j.requis === requis)),
+    [toutes, plage, client, requis],
   );
   const auj = aujourdhuiISO();
   const passees = journees.filter((j) => estPassee(j, auj));
@@ -81,10 +91,10 @@ function Contenu() {
           <button
             key={p.cle}
             type="button"
-            onClick={() => setPeriode(p.cle)}
+            onClick={() => setChoix(p.cle)}
             className={cn(
               "rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
-              periode === p.cle ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
+              choix === p.cle ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
             )}
           >
             {p.label}
@@ -93,6 +103,25 @@ function Contenu() {
         <Choix valeur={client} changer={setClient} options={clients} tous="Tous les clients" />
         <Choix valeur={requis} changer={setRequis} options={lesRequis} tous="Tous les requis" noms />
       </div>
+      {choix === "dates" && (
+        <div className="-mt-2 mb-5 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          <label className="inline-flex items-center gap-2">
+            Du
+            <input type="date" value={dates.debut ?? ""} onChange={(e) => setDates((d) => ({ ...d, debut: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
+          </label>
+          <label className="inline-flex items-center gap-2">
+            au
+            <input type="date" value={dates.fin ?? ""} onChange={(e) => setDates((d) => ({ ...d, fin: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
+          </label>
+          <span>Les bornes sont incluses ; le rapport d'un contrat porte sur ces dates.</span>
+        </div>
+      )}
+      {choix !== "dates" && (plage.debut || plage.fin) && (
+        <p className="-mt-2 mb-5 text-[12.5px] text-muted-foreground">
+          Période : {plage.debut ? `du ${jour(plage.debut)}` : "depuis le début"}
+          {plage.fin ? ` au ${jour(plage.fin)}` : choix === "avenir" ? "" : " à aujourd'hui (et journées à venir)"} · le rapport d'un contrat porte sur cette période.
+        </p>
+      )}
 
       <Titre numero="01" titre="Journées" />
       <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -126,7 +155,7 @@ function Contenu() {
             <div className="border-b border-border px-5 py-3.5">
               <SectionLabel>Avancement des contrats</SectionLabel>
             </div>
-            <Contrats journees={journees} />
+            <Contrats journees={journees} plage={plage} />
           </Card>
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
             <Card className="p-[22px]">
@@ -146,8 +175,9 @@ function Contenu() {
         </>
       )}
 
-      <PartieExpertises periode={periode} client={client} requis={requis} journees={journees} />
-      <PartieLien periode={periode} client={client} requis={requis} journees={journees} />
+      {/* « À venir » ne concerne que les journées : les avis sont pris sur toute l'extraction. */}
+      <PartieExpertises plage={choix === "avenir" ? SANS_BORNE : plage} client={client} requis={requis} journees={journees} />
+      <PartieLien plage={choix === "avenir" ? SANS_BORNE : plage} client={client} requis={requis} journees={journees} />
     </>
   );
 }
@@ -231,11 +261,29 @@ function PreparationCarte({ journees }: { journees: JourneeDepistage[] }) {
   );
 }
 
-function Contrats({ journees }: { journees: JourneeDepistage[] }) {
+function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Plage }) {
   const [vue, setVue] = useState<"contrat" | "client">("contrat");
   const parContrat = useMemo(() => contrats(journees), [journees]);
   const { typologieDe } = useRegles();
   const { index, statut } = useExpertisesStats();
+  /**
+   * Patients nécessitant un suivi : avis qui conseillent une consultation ou une exérèse, sur les avis
+   * dont la recommandation est renseignée. Masqué sur 20 dossiers ou moins (règle de l'AIPD).
+   */
+  const suivi = (liste: Expertise[]) => {
+    const uniques = [...new Map(liste.map((e) => [e.id, e])).values()];
+    let n = 0;
+    let renseignes = 0;
+    for (const e of uniques) {
+      const i = issueDe(e);
+      if (!i) continue;
+      renseignes++;
+      if (i !== "non-indispensable") n++;
+    }
+    return resultatsVisibles(uniques.length) && renseignes ? `${nombre(n)} · ${pct(n, renseignes)} %` : MASQUE;
+  };
+  const avisListe = (client: string | null, devis: string | null) =>
+    journees.filter((j) => (client === null || j.client === client) && (devis === null || j.devis === devis)).flatMap((j) => index.get(cleJournee(j)) ?? []);
   /** Avis rendus : la somme des avis des journées (d'un contrat, ou de tous les contrats du client). */
   const avisDe = (client: string, devis: string | null) =>
     journees.filter((j) => j.client === client && (devis === null || j.devis === devis)).reduce((s, j) => s + (index.get(cleJournee(j))?.length ?? 0), 0);
@@ -275,7 +323,7 @@ function Contrats({ journees }: { journees: JourneeDepistage[] }) {
           ))}
         </div>
       </div>
-      <table className="w-full min-w-[900px] text-left text-[13px]">
+      <table className="w-full min-w-[1000px] text-left text-[13px]">
         <thead>
           <tr className="text-[11.5px] text-muted-foreground">
             <th className="min-w-[200px] px-5 py-2.5 font-semibold">{vue === "contrat" ? "Client · devis" : "Client"}</th>
@@ -286,6 +334,7 @@ function Contrats({ journees }: { journees: JourneeDepistage[] }) {
             <th className="px-3 py-2.5 font-semibold">Prochaine</th>
             <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
             <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Avis rendus ÷ journées passées">Avis / journée</th>
+            <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Patients nécessitant un suivi : consultation conseillée ou exérèse (masqué sur 20 dossiers ou moins)">Suivi nécessaire</th>
             <th className="px-5 py-2.5 font-semibold">Rapport</th>
           </tr>
         </thead>
@@ -312,8 +361,11 @@ function Contrats({ journees }: { journees: JourneeDepistage[] }) {
                 <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{c.prochaine ? jour(c.prochaine, { day: "numeric", month: "short" }) : "—"}</td>
                 <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut === "pret" ? nombre(avis) : "…"}</td>
                 <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : c.passees ? nombre(Math.round(avis / c.passees)) : "—"}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right text-avisdoc-ink" title={avis > 20 ? undefined : MOTIF_MASQUE}>
+                  {statut !== "pret" ? "…" : suivi(avisListe(c.client, c.devis))}
+                </td>
                 <td className="px-5 py-2.5">
-                  <BoutonRapport nbAvis={avis} onClick={() => ouvrirRapport({ client: c.client, devis: c.devis })} libelle="Rapport" />
+                  <BoutonRapport nbAvis={avis} onClick={() => ouvrirRapport({ client: c.client, devis: c.devis, plage })} libelle="Rapport" />
                 </td>
               </tr>
             );
@@ -332,6 +384,7 @@ function Contrats({ journees }: { journees: JourneeDepistage[] }) {
               <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{total.prochaine ? jour(total.prochaine, { day: "numeric", month: "short" }) : "—"}</td>
               <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut === "pret" ? nombre(avisTotal) : "…"}</td>
               <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : total.passees ? nombre(Math.round(avisTotal / total.passees)) : "—"}</td>
+              <td className="whitespace-nowrap px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : suivi(avisListe(null, null))}</td>
               <td />
             </tr>
           )}

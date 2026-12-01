@@ -18,6 +18,8 @@ import {
   parMois,
   preparation,
   separateurProbable,
+  plageDe,
+  dansLaPlage,
 } from "./journees";
 import { REGLES_DEFAUT } from "./typologies";
 
@@ -207,5 +209,26 @@ describe("journées regroupées (même client, même ville, même jour)", () => 
     expect(datesRegroupement(["2026-11-05", "2026-11-04", "2026-11-04"])).toBe("4 au 5 nov. 2026");
     expect(datesRegroupement(["2026-10-30", "2026-11-02"])).toBe("30 oct. au 2 nov. 2026");
     expect(datesRegroupement(["2026-11-04", "2026-11-04"])).toBe("4 nov. 2026");
+  });
+});
+
+describe("plages de dates", () => {
+  const auj = "2026-12-01";
+  it("raccourcis et années", () => {
+    expect(plageDe("tout", undefined, auj)).toEqual({ debut: null, fin: null });
+    expect(plageDe("avenir", undefined, auj)).toEqual({ debut: auj, fin: null });
+    expect(plageDe("12m", undefined, auj)).toEqual({ debut: "2025-12-01", fin: null });
+    expect(plageDe("annee", undefined, auj)).toEqual({ debut: "2026-01-01", fin: "2026-12-31" });
+    expect(plageDe("anneePrecedente", undefined, auj)).toEqual({ debut: "2025-01-01", fin: "2025-12-31" });
+  });
+  it("deux dates, même saisies à l'envers ou à moitié", () => {
+    expect(plageDe("dates", { debut: "2026-09-01", fin: "2026-10-31" }, auj)).toEqual({ debut: "2026-09-01", fin: "2026-10-31" });
+    expect(plageDe("dates", { debut: "2026-10-31", fin: "2026-09-01" }, auj)).toEqual({ debut: "2026-09-01", fin: "2026-10-31" });
+    expect(plageDe("dates", { debut: "2026-09-01", fin: null }, auj)).toEqual({ debut: "2026-09-01", fin: null });
+  });
+  it("filtre bornes incluses, sur une date ou une date-heure", () => {
+    const l = [{ d: "2026-08-31" }, { d: "2026-09-01" }, { d: "2026-10-31 18:00" }, { d: "2026-11-01" }];
+    expect(dansLaPlage(l, { debut: "2026-09-01", fin: "2026-10-31" }, (x) => x.d).map((x) => x.d)).toEqual(["2026-09-01", "2026-10-31 18:00"]);
+    expect(dansLaPlage(l, { debut: null, fin: null }, (x) => x.d)).toHaveLength(4);
   });
 });

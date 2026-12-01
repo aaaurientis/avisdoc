@@ -22,13 +22,18 @@ export function useAvisDeLaJournee(j: JourneeDepistage): { avis: Expertise[]; pr
 
 /** Adresse du rapport client : un contrat (client + devis) ou une seule journée. Ouvert dans un nouvel onglet. */
 /** `devis: null` : tous les contrats du client. */
-export function ouvrirRapport(portee: { client: string; devis: string | null } | { journee: JourneeDepistage }) {
+export function ouvrirRapport(
+  portee: { client: string; devis: string | null; plage?: { debut: string | null; fin: string | null } } | { journee: JourneeDepistage },
+) {
   const p = new URLSearchParams();
   if ("journee" in portee) p.set("journee", cleJournee(portee.journee));
   else {
     p.set("client", portee.client);
     if (portee.devis === null) p.set("tous_devis", "1");
     else p.set("devis", portee.devis);
+    // La période choisie dans la Vue globale : le rapport ne couvre que ces dates.
+    if (portee.plage?.debut) p.set("du", portee.plage.debut);
+    if (portee.plage?.fin) p.set("au", portee.plage.fin);
   }
   window.open(`${window.location.pathname}#/journees/rapport?${p}`, "_blank", "noopener");
 }

@@ -6,7 +6,7 @@ import { ArrowRight, Loader2 } from "lucide-react";
 import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats } from "../../data/journeesStore";
 import { cleJournee, enJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles, resumer, type Expertise } from "../../lib/expertises";
-import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, type JourneeDepistage, type Periode } from "../../lib/journees";
+import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, type JourneeDepistage, type Plage, dansLaPlage } from "../../lib/journees";
 import NomPro from "../../components/NomPro";
 import { pourResultats } from "../../lib/masquage";
 
@@ -29,15 +29,8 @@ function tauxConsultation(tous: Expertise[]): number | null {
   return r ? pct(o, r) : null;
 }
 
-/** La période des journées, appliquée aux avis par leur date d'envoi. « À venir » et « Tout » : toute l'extraction. */
-function avisDeLaPeriode(liste: Expertise[], periode: Periode): Expertise[] {
-  const jours = periode === "30j" ? 30 : periode === "90j" ? 90 : periode === "12m" ? 365 : 0;
-  if (!jours) return liste;
-  const d = new Date();
-  d.setDate(d.getDate() - jours);
-  const borne = aujourdhuiISO(d);
-  return liste.filter((e) => e.envoi.slice(0, 10) >= borne);
-}
+/** La période de la page, appliquée aux avis par leur date d'envoi (sans borne : toute l'extraction). */
+const avisDeLaPeriode = (liste: Expertise[], plage: Plage) => dansLaPlage(liste, plage, (e) => e.envoi);
 
 export function Titre({ numero, titre, action }: { numero: string; titre: string; action?: React.ReactNode }) {
   return (
@@ -71,18 +64,18 @@ const Chargement = () => (
  * Les avis concernés par les filtres. Avec un client choisi, seuls les avis de ses journées comptent
  * (une téléexpertise hors journée n'a pas de client dans l'export).
  */
-function useAvisFiltres(periode: Periode, client: string, requis: string, journees: JourneeDepistage[]) {
+function useAvisFiltres(plage: Plage, client: string, requis: string, journees: JourneeDepistage[]) {
   const { expertises, index } = useExpertisesStats();
   return useMemo(() => {
-    const base = client ? journees.flatMap((j) => index.get(cleJournee(j)) ?? []) : avisDeLaPeriode(expertises, periode);
+    const base = client ? journees.flatMap((j) => index.get(cleJournee(j)) ?? []) : avisDeLaPeriode(expertises, plage);
     return requis ? base.filter((e) => e.requis === requis) : base;
-  }, [expertises, index, periode, client, requis, journees]);
+  }, [expertises, index, plage, client, requis, journees]);
 }
 
 // ── 2. Expertises ────────────────────────────────────────────────────────────
-export function PartieExpertises({ periode, client, requis, journees }: { periode: Periode; client: string; requis: string; journees: JourneeDepistage[] }) {
+export function PartieExpertises({ plage, client, requis, journees }: { plage: Plage; client: string; requis: string; journees: JourneeDepistage[] }) {
   const { statut, source, info } = useExpertisesStats();
-  const avis = useAvisFiltres(periode, client, requis, journees);
+  const avis = useAvisFiltres(plage, client, requis, journees);
   const r = useMemo(() => resumer(avis), [avis]);
   const avisResultats = pourResultats(avis);
   const exereses = avisResultats.filter((e) => issueDe(e) === "exerese").length;
@@ -110,7 +103,7 @@ export function PartieExpertises({ periode, client, requis, journees }: { period
           <p className="mb-4 text-[12.5px] text-muted-foreground">
             {client
               ? `Avis rendus lors des journées de ${client} sur la période.`
-              : periode === "avenir" || periode === "tout"
+              : !plage.debut && !plage.fin
                 ? "Tous les avis de l'extraction, en journée et hors journée."
                 : "Avis envoyés sur la période, en journée et hors journée."}
           </p>
@@ -135,9 +128,9 @@ export function PartieExpertises({ periode, client, requis, journees }: { period
 }
 
 // ── 3. Journées et expertises ────────────────────────────────────────────────
-export function PartieLien({ periode, client, requis, journees }: { periode: Periode; client: string; requis: string; journees: JourneeDepistage[] }) {
+export function PartieLien({ plage, client, requis, journees }: { plage: Plage; client: string; requis: string; journees: JourneeDepistage[] }) {
   const { statut, source, index } = useExpertisesStats();
-  const avisPeriode = useAvisFiltres(periode, client, requis, journees);
+  const avisPeriode = useAvisFiltres(plage, client, requis, journees);
   const auj = aujourdhuiISO();
   const passees = journees.filter((j) => estPassee(j, auj));
   // Une journée regroupée (même client, même ville) compte pour une : ses avis sont réunis, chacun une fois.
