@@ -8,9 +8,9 @@ import { affichageStats, requisMasque } from "../lib/masquage";
 // contient des coordonnées de contacts, elle n'a pas à rester sur le poste.
 
 import { useMemo, useSyncExternalStore } from "react";
-import { lireExtraction, type Extraction, type FichierS3, type JourneeDepistage } from "../lib/journees";
+import { ajouterHistorique, lireExtraction, type Extraction, type FichierS3, type JourneeDepistage, type LigneHistorique } from "../lib/journees";
 import { reglesDe, typologieDuClient, type Affectation, type Regles, type Typologie } from "../lib/typologies";
-import { ErreurJournees, listerExpertises, listerExtractions, lireExtractionS3, type Source } from "./journeesRepo";
+import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
 import { lireExpertises, parJournee, type Expertise } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
 
@@ -25,6 +25,8 @@ export interface EtatJournees {
   /** Typologies de clients et affectations (Admin › Typologies clients) : elles fixent les règles de confirmation. */
   typologies: Typologie[];
   affectations: Affectation[];
+  /** Journées historiques (avant la plateforme) ajoutées à l'extraction : lignes lues dans journees_historique. */
+  historique: LigneHistorique[];
 }
 
 // L'ancien import manuel gardait l'extraction dans l'onglet : on efface ce qui pourrait en rester
@@ -35,12 +37,15 @@ try {
   /* stockage indisponible : rien à effacer */
 }
 
-let etat: EtatJournees = { statut: "initial", source: null, extraction: null, s3: null, s3Info: null, erreur: null, typologies: [], affectations: [] };
+let etat: EtatJournees = { statut: "initial", source: null, extraction: null, s3: null, s3Info: null, erreur: null, typologies: [], affectations: [], historique: [] };
 const abonnes = new Set<() => void>();
 
 function changer(p: Partial<EtatJournees>) {
   etat = { ...etat, ...p };
-  if (p.source !== undefined) etat.extraction = p.source ? lireExtraction(p.source.texte) : null;
+  if (p.source !== undefined || p.historique !== undefined) {
+    const ex = etat.source ? lireExtraction(etat.source.texte) : null;
+    etat.extraction = ex ? { ...ex, journees: ajouterHistorique(ex.journees, etat.historique) } : null;
+  }
   abonnes.forEach((f) => f());
 }
 
@@ -61,6 +66,7 @@ export async function rechargerTypologies(): Promise<void> {
 export async function chargerJournees(): Promise<void> {
   changer({ statut: "chargement", erreur: null });
   void rechargerTypologies();
+  void listerHistorique().then((historique) => changer({ historique }));
   try {
     const s3 = await listerExtractions();
     if (s3.fichiers.length) {

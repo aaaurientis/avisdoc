@@ -145,6 +145,8 @@ export interface JourneeDepistage {
   dateEnvoiDermatoscope: string;
   retourDermatoscope: string;
   dateRetourDermatoscope: string;
+  /** Journée historique (tenue avant la plateforme, table journees_historique) : absente de l'export S3. */
+  historique?: boolean;
 }
 
 /** En-tête normalisé : minuscules, sans accents ni ponctuation. « Numéro journée » → « numero journee ». */
@@ -267,6 +269,66 @@ export function regrouperJournees<T extends JourneeDepistage>(journees: T[]): T[
     if (courant.length) clore();
   }
   return journees;
+}
+
+// ── Journées historiques (avant la plateforme) ──────────────────────────────
+
+/** Une ligne de journees_historique : un requérant sur une journée. */
+export interface LigneHistorique {
+  date: string;
+  client: string;
+  lieu: string;
+  code_postal: string | null;
+  requerant_nom: string;
+  requerant_prenom: string;
+  requis: string | null;
+}
+
+/** Premier identifiant des journées historiques : loin des rangs de l'extraction. */
+const ID_HISTORIQUE = 1_000_000;
+
+/**
+ * L'extraction complétée par les journées historiques, une ligne par requérant (comme l'export :
+ * même client, même ville, même jour = une journée). Une journée historique déjà présente dans
+ * l'extraction (même jour, même client, même ville) n'est pas ajoutée.
+ */
+export function ajouterHistorique(journees: JourneeDepistage[], lignes: LigneHistorique[]): JourneeDepistage[] {
+  if (!lignes.length) return journees;
+  const cleDe = (date: string, client: string, lieu: string) => `${date}|${sansAccents(client).trim()}|${villeDe(lieu)}`;
+  const deja = new Set(journees.map((j) => cleDe(j.date, j.client, j.lieu)));
+  const ajout: JourneeDepistage[] = [];
+  lignes.forEach((l, n) => {
+    const lieu = [l.lieu, l.code_postal].filter(Boolean).join(" ");
+    if (deja.has(cleDe(l.date, l.client, lieu)) || deja.has(cleDe(l.date, l.client, l.lieu))) return;
+    ajout.push({
+      id: ID_HISTORIQUE + n,
+      creeLe: "",
+      client: l.client,
+      commandees: null,
+      devis: "",
+      requerant: [l.requerant_prenom, l.requerant_nom].filter(Boolean).join(" "),
+      requis: l.requis ?? "",
+      date: l.date,
+      dateFacture: "",
+      lieu,
+      numero: null,
+      contactNom: "",
+      contactTel: "",
+      contactEmail: "",
+      salle: "",
+      acces: "",
+      autres: "Journée historique (avant la plateforme)",
+      confClient: true,
+      confConsentements: true,
+      confRequerant: true,
+      envoiDermatoscope: "",
+      dateEnvoiDermatoscope: "",
+      retourDermatoscope: "",
+      dateRetourDermatoscope: "",
+      historique: true,
+    });
+  });
+  return regrouperJournees([...journees, ...ajout]);
 }
 
 /** Nombre de journées au sens de la règle de regroupement. */

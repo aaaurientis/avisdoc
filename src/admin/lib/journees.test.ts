@@ -232,3 +232,26 @@ describe("plages de dates", () => {
     expect(dansLaPlage(l, { debut: null, fin: null }, (x) => x.d)).toHaveLength(4);
   });
 });
+
+describe("journées historiques (avant la plateforme)", () => {
+  const h = (date: string, client: string, lieu: string, cp: string, nom: string, prenom: string, requis = "Dr X") => ({
+    date, client, lieu, code_postal: cp, requerant_nom: nom, requerant_prenom: prenom, requis,
+  });
+  it("ajoutées à l'extraction, regroupées par jour et par ville, sans doublon avec l'export", async () => {
+    const { ajouterHistorique, lireExtraction, nbJournees } = await import("./journees");
+    const ex = lireExtraction("Client;Date événement;Lieu;Requérant;Requis\nVIABEEZ;12/03/2026;Salle, 35000 Rennes;A B;Dr Y\n");
+    const l = ajouterHistorique(ex.journees, [
+      h("2026-03-12", "VIABEEZ", "RENNES", "35000", "B", "A"),               // déjà dans l'export : ignorée
+      h("2025-11-07", "GROUPAMA", "MOULINS ENGILBERT", "58290", "GAMET", "Euphrasie"),
+      h("2025-11-07", "GROUPAMA", "MOULINS ENGILBERT", "58290", "DUSSOLIER", "Nicole"), // même journée, 2e requérant
+      h("2025-11-12", "VIABEEZ", "QUIMPER", "29000", "FEILLANT", "Claude"),
+    ]);
+    expect(l).toHaveLength(4);
+    expect(nbJournees(l)).toBe(3);
+    const moulins = l.filter((j) => j.lieu.startsWith("MOULINS"));
+    expect(moulins.map((j) => j.requerant)).toEqual(["Euphrasie GAMET", "Nicole DUSSOLIER"]);
+    expect(moulins[0].groupe).toBe(moulins[1].groupe);
+    expect(moulins.every((j) => j.historique && j.confRequerant && j.requis === "Dr X")).toBe(true);
+    expect(ajouterHistorique(ex.journees, [])).toBe(ex.journees);
+  });
+});

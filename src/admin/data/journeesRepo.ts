@@ -6,7 +6,7 @@
 // - Mode démo (sans base) : une extraction fictive au même format que l'export réel.
 import { supabaseAdmin } from "./supabaseAdmin";
 import { ADMIN_BACKEND } from "../lib/config";
-import { dateDansLeNom, extractionsJournees, lireExtraction, type FichierS3 } from "../lib/journees";
+import { dateDansLeNom, extractionsJournees, lireExtraction, type FichierS3, type LigneHistorique } from "../lib/journees";
 import { logAudit } from "../lib/audit";
 
 export class ErreurJournees extends Error {
@@ -193,4 +193,18 @@ function demoExpertises(): string {
     ligne(`${d.toISOString().slice(0, 10)} 14:00`, null);
   }
   return lignes.join("\n");
+}
+
+/**
+ * Journées historiques (avant la plateforme), table journees_historique (migration 0103).
+ * Table absente, mode démo ou erreur : aucune — l'extraction S3 s'affiche seule.
+ */
+export async function listerHistorique(): Promise<LigneHistorique[]> {
+  if (ADMIN_BACKEND !== "supabase") return [];
+  const { data, error } = await supabaseAdmin
+    .from("journees_historique")
+    .select("date, client, lieu, code_postal, requerant_nom, requerant_prenom, requis")
+    .order("date", { ascending: true });
+  if (error) return [];
+  return (data ?? []) as LigneHistorique[];
 }

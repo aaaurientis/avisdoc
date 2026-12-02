@@ -45,6 +45,7 @@ export function Choix({ valeur, changer, options, tous, noms = false }: { valeur
  */
 export function CadreJournees({ titre, children }: { titre: string; children: ReactNode }) {
   const { statut, source, extraction, s3, s3Info, erreur } = useJournees();
+  const nbHistoriques = extraction ? new Set(extraction.journees.filter((j) => j.historique).map((j) => j.groupe)).size : 0;
   const { user } = useAuth();
   const chargement = statut !== "pret";
 
@@ -54,7 +55,8 @@ export function CadreJournees({ titre, children }: { titre: string; children: Re
         title={titre}
         subtitle={
           source
-            ? `Journées de dépistage — extraction du ${jour(source.date)} (${source.origine} · ${source.nom})`
+            ? `Journées de dépistage — extraction du ${jour(source.date)} (${source.origine} · ${source.nom})` +
+              (nbHistoriques ? ` + ${nbHistoriques} journée${nbHistoriques > 1 ? "s" : ""} historique${nbHistoriques > 1 ? "s" : ""} (avant la plateforme)` : "")
             : "Journées de dépistage"
         }
         action={

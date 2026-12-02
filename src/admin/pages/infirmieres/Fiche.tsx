@@ -519,7 +519,7 @@ export default function Fiche() {
     );
   }
 
-  const { inscription: i, pieces, contrats, historique, journees, quiz } = dossier;
+  const { inscription: i, pieces, contrats, historique, journees, historiques, quiz } = dossier;
   const terminal = ETATS_TERMINAUX.includes(i.etat);
   const possible = actionsPossibles(i.etat);
 
@@ -902,6 +902,48 @@ export default function Fiche() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {historiques.length > 0 && (
+              <div className="mt-5">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold text-avisdoc-ink">Journées avant la plateforme</h3>
+                  <span className="text-[12.5px] text-muted-foreground">
+                    {historiques.length} journée{historiques.length > 1 ? "s" : ""} · historique reconstitué, sans compte rendu ni facture
+                  </span>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[620px] border-collapse text-[13px]">
+                    <thead>
+                      <tr className="bg-muted/50 text-left text-[12px] text-muted-foreground">
+                        <th scope="col" className="px-4 py-2.5 font-semibold">Date</th>
+                        <th scope="col" className="px-4 py-2.5 font-semibold">Client · lieu</th>
+                        <th scope="col" className="px-4 py-2.5 font-semibold">Requis</th>
+                        <th scope="col" className="px-4 py-2.5 font-semibold">Patients</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historiques.map((h) => (
+                        <tr key={h.id} className="border-t border-border/60 align-top">
+                          <td className="whitespace-nowrap px-4 py-3 font-semibold text-avisdoc-ink">{frDate(h.date)}</td>
+                          <td className="px-4 py-3">{[h.client, h.lieu].filter(Boolean).join(" · ")}</td>
+                          <td className="px-4 py-3">{h.requis ?? <span className="text-muted-foreground">—</span>}</td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            {h.patientsVus == null && h.places == null ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : (
+                              <>
+                                {h.patientsVus ?? "?"}
+                                {h.places != null && ` / ${h.places}`}
+                                {h.patientsIncertain && <span className="text-muted-foreground"> (incertain)</span>}
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </Card>
