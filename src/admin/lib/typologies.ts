@@ -115,7 +115,8 @@ const RENOMMAGES: Record<string, string> = {
 
 /**
  * « Groupama » sans précision reconnue : la fédération du Cher, mais seulement dans un département
- * où cette caisse a déjà tenu des journées (validé le 2026-12-02). Ailleurs : non rapproché.
+ * où cette caisse a déjà des journées réellement saisies dans la plateforme (validé le 2026-12-02).
+ * Ailleurs : non rapproché.
  */
 const PAR_DEFAUT: Record<string, string> = {
   groupama: "FED DEPART CAISSES LOCALES ASSUR DU CHER",

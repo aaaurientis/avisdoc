@@ -4,7 +4,7 @@
 // une ligne par journée (client, devis, expert, lieu, confirmations, dermatoscope…).
 // Fonctions pures (sans réseau) : testées dans journees.test.ts.
 
-import { clientDeLaPrecision, clientHistorique, departementDe, departementsActifs, CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
+import { clientHistorique, departementDe, departementsActifs, CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
 
 export interface FichierS3 {
   key: string;
@@ -304,14 +304,9 @@ export function ajouterHistorique(journees: JourneeDepistage[], lignes: LigneHis
   const deja = new Set(journees.map((j) => cleDe(j.date, j.client, j.lieu)));
   const ajout: JourneeDepistage[] = [];
   const lieuDe = (l: LigneHistorique) => [l.lieu, l.code_postal].filter(Boolean).join(" ");
-  // Départements déjà tenus par chaque client : l'extraction, plus les journées historiques au payeur sûr.
-  const actifs = departementsActifs([
-    ...journees,
-    ...lignes.flatMap((l) => {
-      const c = clientDeLaPrecision(l.client, l.client_precision);
-      return c ? [{ client: c, lieu: lieuDe(l) }] : [];
-    }),
-  ]);
+  // Départements déjà activés par chaque client : seulement les journées réellement saisies (l'extraction),
+  // pas les journées historiques reconstituées.
+  const actifs = departementsActifs(journees.filter((j) => !j.historique));
   lignes.forEach((l, n) => {
     const lieu = lieuDe(l);
     const client = clientHistorique(l.client, l.client_precision, departementDe(lieu), actifs);
