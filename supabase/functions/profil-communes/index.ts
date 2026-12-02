@@ -8,7 +8,7 @@
 //                           ses lignes dans admin_communes_profil (migration 0108).
 //
 // Réservé à l'équipe AvisDoc. Données publiques (INSEE, Licence Ouverte ; geo.api.gouv.fr).
-// L'API Melodi est limitée à 30 appels par minute : les refus (429) sont réessayés.
+// L'API Melodi est limitée à 30 appels par minute : appels espacés de 2,2 s, refus (429) réessayés.
 // Déploiement : supabase functions deploy profil-communes
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -25,17 +25,31 @@ const ANNEES_REVENU = ["2023", "2022", "2021"];
 
 const attendre = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** GET JSON avec réessais (429, 5xx). */
+/** Appels Melodi espacés d'au moins 2,2 s : moins de 30 par minute, la limite de l'API. */
+const INTERVALLE_MELODI = 2200;
+let dernierAppelMelodi = 0;
+let appelsMelodi = 0;
+async function cadencer(url: string) {
+  if (!url.startsWith("https://api.insee.fr/")) return;
+  const reste = dernierAppelMelodi + INTERVALLE_MELODI - Date.now();
+  if (reste > 0) await attendre(reste);
+  dernierAppelMelodi = Date.now();
+  appelsMelodi++;
+}
+
+/** GET JSON avec réessais (429 : quota dépassé, 5xx). */
 async function lireJson(url: string): Promise<any> {
   for (let essai = 0; ; essai++) {
+    await cadencer(url);
     const r = await fetch(url, { headers: { Accept: "application/json" } });
     if (r.ok) return await r.json();
-    if ((r.status === 429 || r.status >= 500) && essai < 6) {
+    if ((r.status === 429 || r.status >= 500) && essai < 4) {
       const apres = Number(r.headers.get("Retry-After"));
-      await attendre(Number.isFinite(apres) && apres > 0 ? apres * 1000 : 2500 * (essai + 1));
+      await attendre(Number.isFinite(apres) && apres > 0 ? apres * 1000 : 10_000 * (essai + 1));
       continue;
     }
-    throw new Error(`${new URL(url).host} : HTTP ${r.status}`);
+    const detail = (await r.text().catch(() => "")).slice(0, 160);
+    throw new Error(`${new URL(url).host} : HTTP ${r.status}${detail ? ` (${detail})` : ""}`);
   }
 }
 
@@ -99,7 +113,10 @@ serve(async (req) => {
       `https://geo.api.gouv.fr/departements/${code}/communes?fields=code,nom,centre,population,surface,contour&format=json&geometry=contour`,
     );
     const codes = communes.map((c) => String(c.code));
-    const [rp, rev] = await Promise.all([recensement(codes), revenus(codes)]);
+    // L'un après l'autre : les appels Melodi restent sous la limite de 30 par minute.
+    appelsMelodi = 0;
+    const rp = await recensement(codes);
+    const rev = await revenus(codes);
 
     const maintenant = new Date().toISOString();
     const rangees = communes.map((c) => {
@@ -139,7 +156,7 @@ serve(async (req) => {
     }
     const avecRp = rangees.filter((r) => r.pop15 != null).length;
     await db().from("admin_communes_deps").upsert({ departement: code, communes: rangees.length, avec_rp: avecRp, maj_le: maintenant });
-    return json({ ok: true, departement: code, communes: rangees.length, avec_rp: avecRp, avec_revenu: rev.revenus.size, annee_rp: rp.annee, annee_revenu: rev.annee });
+    return json({ ok: true, departement: code, communes: rangees.length, avec_rp: avecRp, avec_revenu: rev.revenus.size, annee_rp: rp.annee, annee_revenu: rev.annee, appels_insee: appelsMelodi });
   } catch (e) {
     console.error(e);
     return json({ error: (e as Error).message ?? "Erreur serveur." }, 500);

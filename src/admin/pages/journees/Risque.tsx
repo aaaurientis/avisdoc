@@ -17,7 +17,7 @@ import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
 import { chargerFrance, toutesLesCommunes } from "../../data/communesRepo";
-import { tousLesLieux } from "../../data/rppsDermatosRepo";
+import { NB_DEPARTEMENTS, tousLesLieux } from "../../data/rppsDermatosRepo";
 import CarteCommunes from "./CarteCommunes";
 import { cn } from "@/lib/utils";
 import NomPro from "../../components/NomPro";
@@ -105,7 +105,8 @@ function Contenu() {
     setChargement({ fait: 0, total: 1, nom: "" });
     try {
       const erreurs = await chargerFrance((fait, total, nom) => setChargement({ fait, total, nom }), !tous);
-      if (erreurs.length) setErreurCommunes(`Départements non chargés : ${erreurs.join(", ")} (relancez « Recalculer »).`);
+      if (erreurs.length)
+        setErreurCommunes(`Départements non chargés : ${erreurs.map((e) => e.code).join(", ")} — ${erreurs[0].message}. Relancez « Recalculer » : seuls ceux-là seront rechargés.`);
       await lireCommunes(true);
     } catch (e) {
       setErreurCommunes((e as Error).message);
@@ -442,6 +443,7 @@ function CarteRisque({
   }
 
   const v = extrapolation?.validation;
+  const depsCharges = new Set(communes.map((c) => c.dep)).size;
   return (
     <>
       <Card className="mb-6 overflow-hidden">
@@ -468,6 +470,11 @@ function CarteRisque({
             </span>
           )}
           {erreur && <span className="text-avisdoc-coral">{erreur}</span>}
+          {depsCharges < NB_DEPARTEMENTS && (
+            <button type="button" onClick={() => charger(false)} className="font-semibold text-avisdoc-coral underline-offset-2 hover:underline">
+              {depsCharges}/{NB_DEPARTEMENTS} départements chargés : charger les manquants
+            </button>
+          )}
           <button type="button" onClick={() => charger(true)} className="ml-auto underline-offset-2 hover:underline" title="Relit le profil INSEE de toutes les communes (une quinzaine de minutes)">
             Recharger toutes les communes
           </button>
