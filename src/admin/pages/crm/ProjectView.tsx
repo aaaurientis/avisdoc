@@ -8,7 +8,6 @@ import { DOC_EXT, PROPO_STATUTS, TONES, colonnesDe, stageMeta, stageRank } from 
 import { useAdminData } from "../../data/AdminDataContext";
 import { Badge, Modal } from "../../components/ui";
 import EspaceClientCard from "../../espace/EspaceClientCard";
-import RendezVousCard from "../../espace/RendezVousCard";
 import DevisQonto from "../../espace/DevisQonto";
 import QontoTag from "../../espace/QontoTag";
 import JournalCard from "../../espace/JournalCard";
@@ -563,14 +562,11 @@ export default function ProjectView({
               <Bloc titre="Documents">{DocumentsTab()}</Bloc>
 
               {verrou("Signé") ? (
-                <Verrouille etape="Signé" fonctions="L’espace client et les rendez-vous" />
+                <Verrouille etape="Signé" fonctions="L’espace client" />
               ) : (
                 <>
                   <Bloc>
                     <EspaceClientCard bare clientId={client.id} clientName={client.company} />
-                  </Bloc>
-                  <Bloc>
-                    <RendezVousCard bare clientId={client.id} />
                   </Bloc>
                 </>
               )}

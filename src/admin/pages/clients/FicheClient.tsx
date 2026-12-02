@@ -22,7 +22,6 @@ import Interlocuteurs from "../../components/fiche/Interlocuteurs";
 import ApprocheEntreprise from "../../components/fiche/ApprocheEntreprise";
 import LigneIdentite from "../../components/fiche/LigneIdentite";
 import EspaceClientCard from "../../espace/EspaceClientCard";
-import RendezVousCard from "../../espace/RendezVousCard";
 import { approfondirProspect, redigerEmailClient } from "../../lib/merx-appels";
 import { confirmer } from "../../components/Confirmation";
 import { jeter, JOURS_DE_GARDE } from "../../lib/corbeille";
@@ -428,7 +427,6 @@ export default function FicheClient({
               <>
                 <DevisQonto clientId={affaire.id} />
                 <EspaceClientCard bare clientId={affaire.id} clientName={affaire.company} />
-                <RendezVousCard bare clientId={affaire.id} />
               </>
             ) : (
               <p className="text-[13px] text-muted-foreground">

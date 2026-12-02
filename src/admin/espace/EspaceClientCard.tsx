@@ -99,9 +99,11 @@ export default function EspaceClientCard({
     <Wrap className={bare ? "" : "p-[22px]"}>
       <div className="mb-3 flex items-center justify-between">
         {!bare && <SectionLabel>Espace client</SectionLabel>}
-        <span className={`rounded-full px-2.5 py-0.5 text-[11px] ${signe ? "bg-avisdoc-teal/15 text-avisdoc-teal" : "bg-muted text-muted-foreground"}`}>
-          {signe ? "Signé — espace actif" : "S'active au passage à « Signé »"}
-        </span>
+        {!signe && (
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
+            S'active au passage à « Signé »
+          </span>
+        )}
       </div>
 
       {msg && <p className="mb-3 rounded-xl border border-avisdoc-teal/30 bg-avisdoc-teal/10 px-3.5 py-2 text-[13px]">{msg}</p>}

@@ -57,6 +57,13 @@ export const espaceRepo = {
     const d = domaine.trim().toLowerCase().replace(/^@/, "");
     if (!d) return;
     const { error } = await sb.from("admin_client_domaines").insert({ client_id: clientId, domaine: d });
+    if (error?.code === "23505") {
+      // Domaine déjà pris : on dit par quel espace, pour pouvoir l'en retirer.
+      const { data } = await sb.from("admin_client_domaines")
+        .select("admin_clients(company)").eq("domaine", d).maybeSingle();
+      const nom = (data as { admin_clients?: { company?: string } } | null)?.admin_clients?.company;
+      throw new Error(`@${d} est déjà rattaché à l'espace ${nom ? `« ${nom} »` : "d'un autre client"}. Retirez-le de cet espace (Clients › Espaces clients) avant de l'ajouter ici.`);
+    }
     if (error) throw error;
   },
   async removeDomaine(id: string): Promise<void> {

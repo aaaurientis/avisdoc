@@ -1,10 +1,12 @@
 // Vue d'ensemble des espaces clients (client.avisdoc.fr) pour le menu Clients du Hub.
 // Un espace = une ligne admin_clients : soit créée ici, indépendante du CRM (crm = 'espace'),
 // soit une affaire du Pipeline qui a déjà un espace (utilisateurs ou domaines).
-// La gestion fine reste dans EspaceClientCard / RendezVousCard.
+// La gestion fine reste dans EspaceClientCard.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { supabaseAdmin as sb } from "../data/supabaseAdmin";
 import { devisRepo } from "./devisRepo";
+
+export const CLIENT_APP_URL = "https://client.avisdoc.fr";
 
 export interface ClientExistant { id: string; nom: string; detail: string }
 
@@ -25,7 +27,6 @@ export interface EspaceResume {
   derniereConnexion: string | null;
   domaines: string[];
   documents: number;
-  prochaineJournee: { date: string; lieu: string } | null;
   etat: EtatEspace;
 }
 
@@ -38,13 +39,11 @@ export function etatEspace(utilisateurs: number, connectes: number): EtatEspace 
 
 export const espacesRepo = {
   async liste(): Promise<EspaceResume[]> {
-    const today = new Date().toISOString().slice(0, 10);
-    const [cliRes, usrRes, domRes, docRes, jouRes] = await Promise.all([
+    const [cliRes, usrRes, domRes, docRes] = await Promise.all([
       sb.from("admin_clients").select("id, company, stage, crm, logo_path, espace_cree_le, qonto_client_id").is("deleted_at", null),
       sb.from("admin_client_espace_users").select("client_id, premiere_connexion_le"),
       sb.from("admin_client_domaines").select("client_id, domaine"),
       sb.from("admin_generated_docs").select("client_id"),
-      sb.from("admin_journees").select("client_id, date, lieu").gte("date", today).order("date", { ascending: true }),
     ]);
     if (cliRes.error) throw cliRes.error;
 
@@ -62,8 +61,6 @@ export const espacesRepo = {
     for (const d of (domRes.data ?? []) as any[]) domaines.set(d.client_id, [...(domaines.get(d.client_id) ?? []), d.domaine]);
     const docs = new Map<string, number>();
     for (const d of (docRes.data ?? []) as any[]) docs.set(d.client_id, (docs.get(d.client_id) ?? 0) + 1);
-    const journees = new Map<string, { date: string; lieu: string }>();
-    for (const j of (jouRes.data ?? []) as any[]) if (!journees.has(j.client_id)) journees.set(j.client_id, { date: j.date, lieu: j.lieu ?? "" });
 
     return ((cliRes.data ?? []) as any[])
       .filter((c) => c.crm === "espace" || users.has(c.id) || domaines.has(c.id))
@@ -82,7 +79,6 @@ export const espacesRepo = {
           derniereConnexion: u.der,
           domaines: domaines.get(c.id) ?? [],
           documents: docs.get(c.id) ?? 0,
-          prochaineJournee: journees.get(c.id) ?? null,
           etat: etatEspace(u.n, u.co),
         };
       })
@@ -117,6 +113,20 @@ export const espacesRepo = {
     return ((r?.clients ?? []) as any[])
       .map((c) => ({ id: c.id as string, nom: (c.name ?? "") as string, detail: [c.tax_id, c.ville].filter(Boolean).join(" · ") }))
       .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  },
+
+  /**
+   * Retire l'espace d'une affaire venue du CRM : utilisateurs (accès coupé), domaines,
+   * documents générés et logo. L'affaire elle-même reste dans le CRM.
+   */
+  async retirer(clientId: string): Promise<void> {
+    for (const table of ["admin_client_espace_users", "admin_client_domaines", "admin_generated_docs", "admin_generation_jobs"]) {
+      const { error } = await sb.from(table).delete().eq("client_id", clientId);
+      if (error) throw error;
+    }
+    const { error } = await sb.from("admin_clients")
+      .update({ logo_path: null, logo_sha256: null, espace_cree_le: null }).eq("id", clientId);
+    if (error) throw error;
   },
 
   async renommer(id: string, nom: string): Promise<void> {
