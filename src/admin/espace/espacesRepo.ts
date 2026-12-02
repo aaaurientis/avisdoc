@@ -100,7 +100,9 @@ export const espacesRepo = {
    */
   async creer(nom: string, qontoClientId: string | null = null): Promise<string> {
     const { data, error } = await sb.from("admin_clients")
-      .insert({ company: nom.trim(), crm: "espace", stage: "Nouveau", pipeline_id: null, qonto_client_id: qontoClientId })
+      // pipeline_id est obligatoire en base : on laisse le pipeline par défaut (l'espace
+      // reste hors des CRM, qui écartent crm = 'espace').
+      .insert({ company: nom.trim(), crm: "espace", stage: "Nouveau", qonto_client_id: qontoClientId })
       .select("id").single();
     if (error) throw error;
     const id = (data as any).id as string;
