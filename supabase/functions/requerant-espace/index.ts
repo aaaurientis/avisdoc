@@ -5,7 +5,7 @@
 //                  → enregistre la progression ; formation terminée = vidéo vue (couverture
 //                    ≥ seuil) + tous les PDF ouverts.
 //   quiz           → les questions (sans les réponses), le seuil et l'état du requérant.
-//   quiz-soumettre { reponses: { idQuestion: indexChoisi } } → correction serveur, tentative
+//   quiz-soumettre { reponses: { idQuestion: index | index[] } } → correction serveur, tentative
 //                    gardée, réussite reportée sur l'inscription.
 //   journees       → ses journées (export S3, par son e-mail) + facture / compte rendu.
 //   compte-rendu   { cle, cr } → enregistre le compte rendu d'une de ses journées.

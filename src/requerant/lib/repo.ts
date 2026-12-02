@@ -97,7 +97,7 @@ export interface MonDossier {
 
 export interface QuizEtat {
   enLigne: boolean;
-  questions: { id: string; question: string; choix: string[] }[];
+  questions: { id: string; question: string; choix: string[]; multiple: boolean }[];
   seuilPourcent: number;
   reussiLe: string | null;
   score: number | null;
@@ -259,8 +259,8 @@ export const portalRepo = {
     return espace("quiz");
   },
 
-  /** Soumet une copie du quiz : { idQuestion: indexChoisi }. Correction côté serveur. */
-  async soumettreQuiz(reponses: Record<string, number>): Promise<QuizResultat> {
+  /** Soumet une copie du quiz : { idQuestion: index | index[] }. Correction côté serveur. */
+  async soumettreQuiz(reponses: Record<string, number | number[]>): Promise<QuizResultat> {
     return espace("quiz-soumettre", { reponses });
   },
 
