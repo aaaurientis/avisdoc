@@ -1,7 +1,8 @@
 // Fiche logistique d'une journée : formulaire (espace client, Hub) et affichage (Hub, espace client).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Champs : supabase/functions/_shared/fiche-logistique.ts (modèle AvisDoc v1.0).
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import ChampAdresse from "./ChampAdresse";
 import { Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -36,38 +37,6 @@ export function FormulaireFiche({
 }) {
   const [f, setF] = useState<Fiche>(initiale);
   const maj = (cle: string, v: Fiche[string]) => setF((x) => ({ ...x, [cle]: v }));
-
-  // Adresse : autocomplétion Google Places → adresse standardisée (formatted_address).
-  const adresseRef = useRef<HTMLInputElement | null>(null);
-  const [googleOk, setGoogleOk] = useState(false);
-  useEffect(() => {
-    if (!chargerGoogle) return;
-    let annule = false;
-    void (async () => {
-      try {
-        const google = await chargerGoogle();
-        const Places = google?.maps?.places;
-        if (annule || !adresseRef.current || !Places?.Autocomplete) return;
-        const ac = new Places.Autocomplete(adresseRef.current, {
-          componentRestrictions: { country: "fr" },
-          fields: ["formatted_address", "name", "types"],
-        });
-        ac.addListener("place_changed", () => {
-          const p = ac.getPlace() ?? {};
-          const adresse = String(p.formatted_address ?? "").replace(/, France$/, "");
-          // Un établissement (« Usine Michelin ») : son nom devant l'adresse.
-          const nom = p.name && !(p.types ?? []).includes("street_address") && !adresse.startsWith(p.name) ? `${p.name}, ` : "";
-          if (adresse) maj("adresse", nom + adresse);
-        });
-        setGoogleOk(true);
-      } catch {
-        /* sans clé ou script bloqué : saisie libre */
-      }
-    })();
-    return () => {
-      annule = true;
-    };
-  }, [chargerGoogle]);
 
   return (
     <form
@@ -125,20 +94,8 @@ export function FormulaireFiche({
                   {c.label}
                   {c.type === "adresse" ? (
                     <>
-                      <input
-                        id={id}
-                        ref={adresseRef}
-                        autoComplete="off"
-                        value={String(f[c.cle] ?? "")}
-                        onChange={(e) => maj(c.cle, e.target.value)}
-                        onKeyDown={(e) => {
-                          // Entrée valide la suggestion Google sans envoyer le formulaire.
-                          if (e.key === "Enter" && googleOk) e.preventDefault();
-                        }}
-                        placeholder={googleOk ? "Commencez à taper l'adresse ou le nom du site…" : undefined}
-                        className={INPUT}
-                      />
-                      {googleOk && <span className="mt-1 block text-[11.5px] text-muted-foreground">Choisissez une suggestion : l'adresse est normalisée par Google Maps.</span>}
+                      <ChampAdresse id={id} valeur={String(f[c.cle] ?? "")} onChange={(v) => maj(c.cle, v)} chargerGoogle={chargerGoogle} className={INPUT} />
+                      <span className="mt-1 block text-[11.5px] text-muted-foreground">Choisissez une suggestion : l'adresse est normalisée.</span>
                     </>
                   ) : c.type === "long" ? (
                     <textarea id={id} rows={2} disabled={bloque} value={String(f[c.cle] ?? "")} onChange={(e) => maj(c.cle, e.target.value)} className={INPUT} />
