@@ -1,0 +1,68 @@
+# Heatmap des zones à risque — approche validée (2026-12-02)
+
+Objectif : une statistique en heatmap qui sert d'abord à **choisir les prochaines journées**,
+avec une option pour voir le **risque** seul.
+
+## Constats de départ
+
+- Les expertises ne donnent pas le domicile des patients : seulement le **lieu de la journée**
+  (souvent le lieu de travail). Les données IRIS/communes servent à **extrapoler**, pas à corriger
+  les taux observés.
+- Les avis hors journée n'ont pas de lieu : ils sortent du calcul géographique.
+- Le métier se lit mieux par le **client** que par la zone (BTP, monde agricole…).
+
+## 1. Taux de détection normalisé
+
+- Deux indicateurs, affichables l'un ou l'autre :
+  - **exérèse** (avis qui recommande une exérèse) ;
+  - **exérèse + consultation** (avis qui oriente vers un dermatologue).
+- Modèle logistique : effet par **requis** (sévérité du dermatologue), si possible par
+  **requérant** (qualité des photos), plus secteur du client, travail en extérieur, saison.
+- Par zone : ratio **observé / attendu** (1,3 = 30 % de plus qu'attendu à dermatologues et
+  clients égaux), lissé (bayésien empirique, puis spatial) pour ne pas faire ressortir les zones
+  à quelques avis.
+- Contrôle préalable : les requis ne doivent pas être cantonnés chacun à une région, sinon leur
+  effet et celui de la zone se confondent.
+
+## 2. Secteur du client (règle validée)
+
+- **Client direct** : le secteur vient du SIREN du client Qonto → code NAF → indicateur
+  « travail en extérieur » (agriculture, construction, espaces verts, transport…).
+- **Sinon** (partenaire) : « **collectivité locale** » ou « **entreprise inconnue** ».
+
+## 3. Profil des zones (données publiques)
+
+| Donnée | Source | Maille |
+|---|---|---|
+| Âge, sexe | INSEE, recensement | IRIS / commune |
+| CSP (agriculteurs, ouvriers, artisans) | INSEE, recensement | IRIS / commune |
+| Revenus, pauvreté | INSEE, Filosofi | IRIS / commune |
+| Diplômes | INSEE, recensement | IRIS / commune |
+| Exposition UV | Copernicus CAMS / Météo-France | grille 10–25 km |
+| Altitude, latitude | IGN | commune |
+| Accès au dermatologue | RPPS (migrations 0106 / 0107) | commune |
+| Incidence du mélanome (contrôle externe) | Santé publique France | département |
+
+## 4. Extrapolation
+
+- On relie le risque des zones observées à leurs caractéristiques, puis on prédit partout.
+- Deux cartes :
+  - **charge** (par défaut, choix des journées) : risque × population exposée × éloignement
+    du dermatologue ;
+  - **risque** par habitant (option).
+- Validation : validation croisée par département ; comparaison avec l'incidence du mélanome
+  (Santé publique France).
+
+## Limites
+
+- Volumes : quelques milliers d'avis. Estimation à la commune ou au département ; l'IRIS sert
+  à l'affichage de la prédiction.
+- Biais écologique tant que l'âge et le sexe des patients ne sont pas connus.
+- AIPD : agrégats seulement, seuils de masquage existants (10 / 20 dossiers).
+
+## Améliorations à garder pour plus tard
+
+- **Données patients par dossier** : âge, sexe, code postal du domicile, phototype. Ajustement
+  individuel au lieu d'écologique : l'amélioration la plus forte du modèle.
+- **Partenaires** : utiliser la « société visitée » des fiches logistiques (partenaires en
+  indirect) pour retrouver le secteur au lieu de « entreprise inconnue ».
