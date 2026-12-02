@@ -1,10 +1,12 @@
 // Edge Function : transition d'une inscription (suspendre / refuser / résilier,
 // motif obligatoire ; réactiver, sans motif) ; « renvoyer » renvoie le lien de
-// connexion par e-mail, sans changer l'état. Réservée aux comptes @avisdoc.fr.
+// connexion par e-mail, sans changer l'état ; « valider_video » marque la vidéo de
+// formation comme vue (forçage par l'équipe). Réservée aux comptes @avisdoc.fr.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { FORMATION } from "../_shared/formation-contenu.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -110,6 +112,33 @@ serve(async (req) => {
     const r = await renvoyerLien(createClient(SB_URL, SERVICE), id, adminEmail);
     return r.envoye ? json({ email_envoye: true }) : json({ email_envoye: false, error: r.erreur }, 502);
   }
+  if (action === "valider_video") {
+    if (!id) return json({ error: "id requis." }, 400);
+    const admin = createClient(SB_URL, SERVICE);
+    const { data: ins } = await admin.from("req_inscriptions")
+      .select("id, formation_video_vue_le, formation_pdfs_vus, formation_terminee_le").eq("id", id).maybeSingle();
+    if (!ins) return json({ error: "Inscription introuvable." }, 404);
+    if (ins.formation_video_vue_le) return json({ deja: true });
+    const now = new Date().toISOString();
+    const vus = (ins.formation_pdfs_vus ?? {}) as Record<string, string>;
+    const terminee = FORMATION.pdfs.every((d) => !!vus[d.id]);
+    const maj: Record<string, unknown> = {
+      formation_video_couverture: 100,
+      formation_video_vue_le: now,
+      derniere_action_le: now,
+    };
+    if (terminee && !ins.formation_terminee_le) maj.formation_terminee_le = now;
+    const { error } = await admin.from("req_inscriptions").update(maj).eq("id", id);
+    if (error) return json({ error: error.message }, 500);
+    await admin.from("req_historique").insert({
+      inscription_id: id, acteur: adminEmail, action: "formation_video_validee", detail: motif?.trim() ? { motif: motif.trim() } : {},
+    });
+    if (maj.formation_terminee_le) {
+      await admin.from("req_historique").insert({ inscription_id: id, acteur: adminEmail, action: "formation_terminee", detail: {} });
+    }
+    return json({ ok: true, formationTerminee: !!maj.formation_terminee_le });
+  }
+
   const etatCible = CIBLE[action];
   if (!id || !etatCible) {
     return json({ error: "id et action (suspendre|refuser|resilier|reactiver|reinitialiser|renvoyer) requis." }, 400);
