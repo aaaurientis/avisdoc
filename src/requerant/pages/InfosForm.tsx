@@ -4,15 +4,14 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
-import { Check, MapPin, Save } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { portalRepo } from "../lib/repo";
 import { fetchMapsKey, loadGooglePlaces } from "../lib/googleMaps";
 import type { ReqInscription } from "../../admin/req/types";
 import { cn } from "@/lib/utils";
-
-const inputCls =
-  "w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-[14px] outline-none transition-colors focus:border-avisdoc-teal";
+import { BarreEnregistrement, Champ, EnTeteSection, ResumeEnregistre, inputCls } from "../components/Formulaire";
+import { frDate } from "../lib/dates";
 
 export default function InfosForm({ i, onSaved }: { i: ReqInscription; onSaved: () => void }) {
   const [civilite, setCivilite] = useState(i.civilite ?? "");
@@ -82,23 +81,47 @@ export default function InfosForm({ i, onSaved }: { i: ReqInscription; onSaved: 
   const [busy, setBusy] = useState(false);
   const [ouvert, setOuvert] = useState(!i.infosCompletes);
 
-  const manque =
-    !civilite || !prenom.trim() || !nom.trim() || !profession.trim() || !adresse.trim() ||
-    !rpps.trim() || !dateNaissance || !lieuNaissance.trim();
+  const valeurs = {
+    civilite, prenom: prenom.trim(), nom: nom.trim(), profession: profession.trim(),
+    adresse: adresse.trim(), codePostal: codePostal.trim(), ville: ville.trim(),
+    rpps: rpps.trim(), dateNaissance, lieuNaissance: lieuNaissance.trim(),
+  };
+  const enregistrees = {
+    civilite: i.civilite ?? "", prenom: i.prenom ?? "", nom: i.nom ?? "", profession: i.profession ?? "",
+    adresse: i.adresse ?? "", codePostal: i.codePostal ?? "", ville: i.ville ?? "",
+    rpps: i.rpps ?? "", dateNaissance: i.dateNaissance ?? "", lieuNaissance: i.lieuNaissance ?? "",
+  };
+  const modifie = (Object.keys(valeurs) as (keyof typeof valeurs)[]).some((k) => valeurs[k] !== enregistrees[k]);
+
+  const manquants = [
+    !civilite && "civilité",
+    !valeurs.prenom && "prénom",
+    !valeurs.nom && "nom",
+    !valeurs.profession && "profession",
+    !valeurs.rpps && "n° RPPS",
+    !valeurs.adresse && "adresse d'exercice",
+    !dateNaissance && "date de naissance",
+    !valeurs.lieuNaissance && "lieu de naissance",
+  ].filter(Boolean) as string[];
+
+  const annuler = () => {
+    setCivilite(enregistrees.civilite); setPrenom(enregistrees.prenom); setNom(enregistrees.nom);
+    setProfession(enregistrees.profession); setAdresse(enregistrees.adresse); setCodePostal(enregistrees.codePostal);
+    setVille(enregistrees.ville); setRpps(enregistrees.rpps); setDateNaissance(enregistrees.dateNaissance);
+    setLieuNaissance(enregistrees.lieuNaissance); setSugs([]);
+    if (i.infosCompletes) setOuvert(false);
+  };
 
   const enregistrer = async () => {
     setBusy(true);
     try {
-      await portalRepo.enregistrerInfos({
-        civilite, prenom: prenom.trim(), nom: nom.trim(), profession: profession.trim(),
-        adresse: adresse.trim(), codePostal: codePostal.trim(), ville: ville.trim(),
-        rpps: rpps.trim(), dateNaissance, lieuNaissance: lieuNaissance.trim(),
-      });
-      toast.success("Informations enregistrées.");
+      await portalRepo.enregistrerInfos(valeurs);
+      toast.success("Vos informations sont enregistrées.");
+      setOuvert(false);
       onSaved();
     } catch (e) {
       console.error(e);
-      toast.error("L'enregistrement a échoué.");
+      toast.error("L'enregistrement a échoué. Vos saisies sont conservées, réessayez.");
     } finally {
       setBusy(false);
     }
@@ -106,90 +129,113 @@ export default function InfosForm({ i, onSaved }: { i: ReqInscription; onSaved: 
 
   if (i.infosCompletes && !ouvert) {
     return (
-      <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-        <span className="flex items-center gap-2 text-[13.5px] font-semibold text-emerald-700">
-          <Check className="size-4" /> Vos informations sont complètes
-        </span>
-        <button type="button" onClick={() => setOuvert(true)} className="text-[12.5px] font-semibold text-avisdoc-teal underline">
-          Modifier
-        </button>
-      </div>
+      <ResumeEnregistre
+        numero={1}
+        titre="Vos informations"
+        onModifier={() => setOuvert(true)}
+        lignes={[
+          [i.civilite, i.prenom, i.nom].filter(Boolean).join(" "),
+          [i.profession, i.rpps && `RPPS ${i.rpps}`].filter(Boolean).join(" · "),
+          [i.adresse, [i.codePostal, i.ville].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+          i.dateNaissance ? `Né(e) le ${frDate(i.dateNaissance)}${i.lieuNaissance ? ` à ${i.lieuNaissance}` : ""}` : "",
+        ]}
+      />
     );
   }
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-      <div className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Vos informations</div>
-      <p className="mt-1 text-[13px] text-muted-foreground">
-        Reprises de l'Annuaire Santé — vérifiez et complétez (ces informations figureront sur votre convention).
-      </p>
+      <EnTeteSection
+        numero={1}
+        titre="Vos informations"
+        sousTitre="Reprises de l'Annuaire Santé : vérifiez et complétez. Elles figureront sur votre convention."
+        etat={modifie ? "modifie" : i.infosCompletes ? "enregistre" : "vide"}
+      />
 
-      <div className="mt-4 flex flex-col gap-2.5">
-        <div className="flex gap-2">
-          {(["Madame", "Monsieur"] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCivilite(c)}
-              className={cn(
-                "flex-1 rounded-full border px-3 py-2 text-[13px] font-semibold transition-colors",
-                civilite === c ? "border-avisdoc-teal bg-avisdoc-teal text-white" : "border-border text-muted-foreground",
-              )}
-            >
-              {c}
-            </button>
-          ))}
+      <div className="mt-4 flex flex-col gap-3">
+        <Champ label="Civilité">
+          <div className="flex gap-2">
+            {(["Madame", "Monsieur"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCivilite(c)}
+                className={cn(
+                  "flex-1 rounded-full border px-3 py-2 text-[13px] font-semibold transition-colors",
+                  civilite === c ? "border-avisdoc-teal bg-avisdoc-teal text-white" : "border-border text-muted-foreground",
+                )}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </Champ>
+        <div className="flex gap-2.5">
+          <Champ label="Prénom" className="flex-1">
+            <input className={inputCls} autoComplete="given-name" value={prenom} onChange={(e) => setPrenom(e.target.value)} />
+          </Champ>
+          <Champ label="Nom" className="flex-1">
+            <input className={inputCls} autoComplete="family-name" value={nom} onChange={(e) => setNom(e.target.value)} />
+          </Champ>
+        </div>
+        <Champ label="Profession">
+          <input className={inputCls} placeholder="ex. Infirmier(ère)" value={profession} onChange={(e) => setProfession(e.target.value)} />
+        </Champ>
+        <Champ label="N° RPPS">
+          <input className={inputCls} inputMode="numeric" placeholder="11 chiffres" value={rpps} onChange={(e) => setRpps(e.target.value)} />
+        </Champ>
+        <Champ label="Adresse d'exercice">
+          <div className="relative">
+            <input
+              ref={adresseRef}
+              className={inputCls}
+              placeholder="Commencez à taper l'adresse…"
+              value={adresse}
+              onChange={(e) => { setAdresse(e.target.value); chercherAdresse(e.target.value); }}
+              autoComplete="off"
+            />
+            {!googleReady && sugs.length > 0 && (
+              <div className="absolute z-10 mt-1 flex w-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-soft">
+                {sugs.map((s, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => { setAdresse(s.name); setCodePostal(s.postcode); setVille(s.city); setSugs([]); }}
+                    className="flex items-start gap-2 border-b border-border/60 px-3 py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-accent"
+                  >
+                    <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                    <span>{s.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </Champ>
+        <div className="flex gap-2.5">
+          <Champ label="Code postal" requis={false} className="w-32 shrink-0">
+            <input className={inputCls} inputMode="numeric" value={codePostal} onChange={(e) => setCodePostal(e.target.value)} />
+          </Champ>
+          <Champ label="Ville" requis={false} className="flex-1">
+            <input className={inputCls} value={ville} onChange={(e) => setVille(e.target.value)} />
+          </Champ>
         </div>
         <div className="flex gap-2.5">
-          <input className={inputCls} placeholder="Prénom" value={prenom} onChange={(e) => setPrenom(e.target.value)} />
-          <input className={inputCls} placeholder="Nom" value={nom} onChange={(e) => setNom(e.target.value)} />
+          <Champ label="Date de naissance" className="flex-1">
+            <input type="date" className={inputCls} value={dateNaissance} onChange={(e) => setDateNaissance(e.target.value)} />
+          </Champ>
+          <Champ label="Lieu de naissance" className="flex-1">
+            <input className={inputCls} placeholder="Ville" value={lieuNaissance} onChange={(e) => setLieuNaissance(e.target.value)} />
+          </Champ>
         </div>
-        <input className={inputCls} placeholder="Profession" value={profession} onChange={(e) => setProfession(e.target.value)} />
-        <input className={inputCls} placeholder="N° RPPS" inputMode="numeric" value={rpps} onChange={(e) => setRpps(e.target.value)} />
-        <div className="relative">
-          <input
-            ref={adresseRef}
-            className={inputCls}
-            placeholder="Lieu d'exercice (adresse)"
-            value={adresse}
-            onChange={(e) => { setAdresse(e.target.value); chercherAdresse(e.target.value); }}
-            autoComplete="off"
-          />
-          {!googleReady && sugs.length > 0 && (
-            <div className="absolute z-10 mt-1 flex w-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-soft">
-              {sugs.map((s, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => { setAdresse(s.name); setCodePostal(s.postcode); setVille(s.city); setSugs([]); }}
-                  className="flex items-start gap-2 border-b border-border/60 px-3 py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-accent"
-                >
-                  <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                  <span>{s.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="flex gap-2.5">
-          <input className={cn(inputCls, "w-28")} placeholder="Code postal" value={codePostal} onChange={(e) => setCodePostal(e.target.value)} />
-          <input className={inputCls} placeholder="Ville" value={ville} onChange={(e) => setVille(e.target.value)} />
-        </div>
-        <label className="text-[12px] font-semibold text-muted-foreground">
-          Date de naissance
-          <input type="date" className={cn(inputCls, "mt-0.5")} value={dateNaissance} onChange={(e) => setDateNaissance(e.target.value)} />
-        </label>
-        <input className={inputCls} placeholder="Lieu de naissance" value={lieuNaissance} onChange={(e) => setLieuNaissance(e.target.value)} />
 
-        <button
-          type="button"
-          onClick={() => void enregistrer()}
-          disabled={busy || manque}
-          className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-avisdoc-teal px-5 py-2.5 text-[14px] font-bold text-white transition-colors disabled:opacity-50"
-        >
-          <Save className="size-4" /> {busy ? "Enregistrement…" : "Enregistrer mes informations"}
-        </button>
-        {manque && <p className="text-[12px] text-muted-foreground">Tous les champs sont requis pour la convention.</p>}
+        <BarreEnregistrement
+          libelle="Enregistrer mes informations"
+          busy={busy}
+          modifie={modifie}
+          manquants={manquants}
+          onEnregistrer={() => void enregistrer()}
+          onAnnuler={i.infosCompletes ? annuler : undefined}
+        />
       </div>
     </div>
   );

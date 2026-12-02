@@ -191,9 +191,9 @@ export const portalRepo = {
   },
 
   /** Dépôt d'une pièce RCP/URSSAF (fichier vers une URL signée). */
-  async deposerPiece(type: "rcp" | "urssaf", file: File): Promise<void> {
+  async deposerPiece(type: "rcp" | "urssaf" | "ordre", file: File, anneeInscription?: number): Promise<void> {
     const { data, error } = await supabase.functions.invoke("piece-deposer", {
-      body: { type, filename: file.name },
+      body: { type, filename: file.name, anneeInscription },
     });
     if (error) throw error;
     const up = await supabase.storage.from(data.bucket).uploadToSignedUrl(data.path, data.token, file);
