@@ -4,6 +4,8 @@
 //     « active » → « suspendue » (motif), pour couper l'éligibilité.
 //   - Attestation arrivant à échéance (≤ 30 jours) : un rappel e-mail unique à
 //     l'infirmière (déduplication via echeance_rappel_le).
+//   - Attestation expirée et pas encore remplacée : un e-mail « à déposer » le jour où
+//     elle expire, puis une relance tous les 7 jours (déduplication via expiree_rappel_le).
 //
 // Protégée par un secret partagé (en-tête x-secret = REQ_ECHEANCES_SECRET), à la
 // manière de rdv-rappels. À planifier dans le dashboard Supabase (cron quotidien).
@@ -33,6 +35,35 @@ const frDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-");
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+}
+
+const RELANCE_EXPIREE_JOURS = 7;
+
+async function envoyerMail(to: string, subject: string, html: string): Promise<boolean> {
+  if (!RESEND_API_KEY) return false;
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: EMAIL_FROM, to, subject, html }),
+    });
+    if (!res.ok) console.error("Resend:", res.status, await res.text().catch(() => ""));
+    return res.ok;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
+/** « Votre attestation a expiré : déposez-en une à jour. » */
+function expiree(email: string, prenom: string, type: string, dateFin: string) {
+  const html =
+    `<p>Bonjour ${escapeHtml(prenom)},</p>` +
+    `<p>Votre ${LABEL[type] ?? type} a expiré le <strong>${frDate(dateFin)}</strong>. ` +
+    `Tant qu'une attestation à jour n'est pas déposée et validée, votre inscription de requérant ` +
+    `AvisDoc est suspendue.</p>` +
+    `<p><a href="${APP_URL}">Déposer mon attestation à jour</a></p>`;
+  return envoyerMail(email, "Document expiré à déposer — AvisDoc", html);
 }
 
 async function rappel(email: string, prenom: string, type: string, dateFin: string) {
@@ -102,6 +133,10 @@ serve(async (req) => {
         });
       }
       expirees++;
+      if (!["refusee", "resiliee", "abandonnee"].includes(ins.etat) && (await expiree(ins.email, ins.prenom, p.type, fin))) {
+        await admin.from("req_pieces").update({ expiree_rappel_le: new Date().toISOString() }).eq("id", p.id);
+        rappels++;
+      }
     } else if (fin <= seuil && !p.echeance_rappel_le && ins.etat === "active") {
       // Bientôt échue : un rappel unique.
       const ok = await rappel(ins.email, ins.prenom, p.type, fin);
@@ -110,5 +145,28 @@ serve(async (req) => {
     }
   }
 
-  return json({ ok: true, expirees, rappels });
+  // Relance des attestations expirées non remplacées (dernière version = expirée).
+  const { data: toutes } = await admin
+    .from("req_pieces")
+    .select("id, inscription_id, type, version, etat, date_fin, expiree_rappel_le, req_inscriptions!inner(id, etat, prenom, email)")
+    .in("type", ["rcp", "urssaf"]);
+  const dernieres = new Map<string, any>();
+  for (const p of toutes ?? []) {
+    const k = `${p.inscription_id}:${p.type}`;
+    if (!dernieres.has(k) || p.version > dernieres.get(k).version) dernieres.set(k, p);
+  }
+  const limite = new Date(Date.now() - RELANCE_EXPIREE_JOURS * 86_400_000).toISOString();
+  let relances = 0;
+  for (const p of dernieres.values()) {
+    const ins = p.req_inscriptions;
+    if (p.etat !== "expiree" || !p.date_fin) continue;
+    if (["refusee", "resiliee", "abandonnee"].includes(ins.etat)) continue;
+    if (p.expiree_rappel_le && p.expiree_rappel_le > limite) continue;
+    if (await expiree(ins.email, ins.prenom, p.type, String(p.date_fin).slice(0, 10))) {
+      await admin.from("req_pieces").update({ expiree_rappel_le: new Date().toISOString() }).eq("id", p.id);
+      relances++;
+    }
+  }
+
+  return json({ ok: true, expirees, rappels, relances });
 });

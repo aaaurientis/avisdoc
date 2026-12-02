@@ -15,6 +15,8 @@ import { reqRepo } from "../../req/reqRepo";
 import { frDate } from "../../lib/format";
 import { Badge, Card, Modal, SectionLabel } from "../../components/ui";
 import { confirmer } from "../../components/Confirmation";
+import { FORMATION, formationEnLigne } from "../../../../supabase/functions/_shared/formation-contenu";
+import { DEROULEMENT_LABEL } from "../../../../supabase/functions/_shared/compte-rendu";
 import ActionModal, { type ActionMotif } from "./ActionModal";
 import { actionsPossibles, ETATS_TERMINAUX } from "../../req/types";
 import { cn } from "@/lib/utils";
@@ -334,6 +336,12 @@ export default function Fiche() {
     }
   };
 
+  const ouvrirFacture = async (path: string) => {
+    const url = await reqRepo.factureUrl(path);
+    if (url) window.open(url, "_blank", "noopener");
+    else toast.info("Facture indisponible.");
+  };
+
   const telechargerContrat = async (path: string) => {
     const url = await reqRepo.contratUrl(path);
     if (url) window.open(url, "_blank", "noopener");
@@ -423,7 +431,7 @@ export default function Fiche() {
     );
   }
 
-  const { inscription: i, pieces, contrats, historique } = dossier;
+  const { inscription: i, pieces, contrats, historique, journees, quiz } = dossier;
   const terminal = ETATS_TERMINAUX.includes(i.etat);
   const possible = actionsPossibles(i.etat);
 
@@ -561,6 +569,93 @@ export default function Fiche() {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-5">
+          <SectionLabel className="mb-2">Formation et quiz</SectionLabel>
+          {formationEnLigne() ? (
+            <>
+              <Ligne
+                k="Vidéo"
+                v={i.formationVideoVueLe
+                  ? <span className="font-semibold text-emerald-700">Vue le {frDate(i.formationVideoVueLe)}</span>
+                  : <span className="text-muted-foreground">Vue à {i.formationVideoCouverture ?? 0} %</span>}
+              />
+              {FORMATION.pdfs.map((d) => (
+                <Ligne
+                  key={d.id}
+                  k={d.titre}
+                  v={i.formationPdfsVus?.[d.id]
+                    ? <span className="text-emerald-700">Ouvert le {frDate(i.formationPdfsVus[d.id])}</span>
+                    : <span className="text-muted-foreground">Pas encore ouvert</span>}
+                />
+              ))}
+              <Ligne
+                k="Formation"
+                v={i.formationTermineeLe
+                  ? <span className="font-semibold text-emerald-700">Terminée le {frDate(i.formationTermineeLe)}</span>
+                  : <span className="text-avisdoc-coral">Non terminée</span>}
+              />
+            </>
+          ) : (
+            <Ligne k="Formation" v={<span className="italic text-muted-foreground">Pas encore en ligne</span>} />
+          )}
+          <Ligne
+            k="Quiz"
+            v={i.quizReussiLe
+              ? <span className="font-semibold text-emerald-700">Réussi le {frDate(i.quizReussiLe)} · {i.quizScore}/{i.quizTotal}</span>
+              : i.quizTentatives
+                ? <span className="text-avisdoc-coral">Non réussi · meilleur score {i.quizScore}/{i.quizTotal}</span>
+                : <span className="text-muted-foreground">Pas encore passé</span>}
+          />
+          {quiz.length > 0 && (
+            <Ligne
+              k="Tentatives"
+              v={<span className="text-[12.5px] text-muted-foreground">{quiz.map((t) => `${frDate(t.at)} : ${t.score}/${t.total}${t.reussi ? " ✓" : ""}`).join(" · ")}</span>}
+            />
+          )}
+        </Card>
+
+        <Card className="p-5 lg:col-span-2">
+          <SectionLabel className="mb-2">Journées — comptes rendus et factures</SectionLabel>
+          {journees.length === 0 ? (
+            <p className="text-[13px] italic text-muted-foreground">Aucun compte rendu ni facture pour l'instant.</p>
+          ) : (
+            <div className="flex flex-col">
+              {journees.map((j) => (
+                <div key={j.id} className="border-b border-border/50 py-2.5 last:border-b-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                    <span className="font-semibold text-avisdoc-ink">{frDate(j.date)}</span>
+                    <span className="text-muted-foreground">{[j.client, j.lieu].filter(Boolean).join(" · ")}</span>
+                    <div className="ml-auto flex gap-1.5">
+                      {j.cr ? (
+                        <Badge className={j.cr.realisee ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}>
+                          {j.cr.realisee ? "CR reçu" : "Annulée"}
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-amber-100 text-amber-700">CR manquant{j.crRappels ? ` · ${j.crRappels} rappel${j.crRappels > 1 ? "s" : ""}` : ""}</Badge>
+                      )}
+                      {j.facturePath ? (
+                        <button type="button" onClick={() => void ouvrirFacture(j.facturePath!)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                          <Download className="size-3" /> Facture
+                        </button>
+                      ) : (
+                        <Badge className="bg-slate-100 text-slate-600">Sans facture</Badge>
+                      )}
+                    </div>
+                  </div>
+                  {j.cr && (
+                    <div className="mt-1 text-[12.5px] text-muted-foreground">
+                      {j.cr.realisee
+                        ? `${j.cr.personnesVues ?? "?"} personne(s) vue(s) · ${j.cr.dossiersTransmis ?? "?"} dossier(s) transmis · ${j.cr.deroulement ? DEROULEMENT_LABEL[j.cr.deroulement] : "—"} · matériel ${j.cr.materielOk ? "OK" : "en défaut"}`
+                        : "Journée non réalisée"}
+                      {j.cr.commentaire && <span className="block text-avisdoc-ink">« {j.cr.commentaire} »</span>}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </Card>

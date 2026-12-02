@@ -1,6 +1,8 @@
 // Inscription & validation des infirmières requérantes — modèles côté app.
 // Miroir des tables req_* (migration 0057).
 
+import type { CompteRendu } from "../../../supabase/functions/_shared/compte-rendu";
+
 export type ReqEtat =
   | "invitee"
   | "identite_a_controler"
@@ -46,6 +48,15 @@ export interface ReqInscription {
   rcpAssureur?: string | null;
   rcpPolice?: string | null;
   rcpDateFin?: string | null;
+  // Formation et quiz (espace requérant).
+  formationVideoCouverture?: number;
+  formationVideoVueLe?: string | null;
+  formationPdfsVus?: Record<string, string>;
+  formationTermineeLe?: string | null;
+  quizScore?: number | null;
+  quizTotal?: number | null;
+  quizTentatives?: number;
+  quizReussiLe?: string | null;
   etat: ReqEtat;
   motif: string | null;
   authUserId: string | null;
@@ -96,6 +107,27 @@ export interface ReqContrat {
   expireLe: string | null;
 }
 
+/** Suivi d'une journée par le requérant : facture et compte rendu (table req_journees). */
+export interface ReqJourneeSuivi {
+  id: string;
+  date: string;
+  client: string | null;
+  lieu: string | null;
+  facturePath: string | null;
+  factureDeposeeLe: string | null;
+  cr: CompteRendu | null;
+  crLe: string | null;
+  crRappels: number;
+}
+
+export interface ReqQuizTentative {
+  id: string;
+  at: string;
+  score: number;
+  total: number;
+  reussi: boolean;
+}
+
 export interface ReqHistoriqueItem {
   id: string;
   at: string;
@@ -110,6 +142,8 @@ export interface ReqDossier {
   pieces: ReqPiece[];
   contrats: ReqContrat[];
   historique: ReqHistoriqueItem[];
+  journees: ReqJourneeSuivi[];
+  quiz: ReqQuizTentative[];
 }
 
 // --- Libellés & styles (jetons Tailwind) -----------------------------------
