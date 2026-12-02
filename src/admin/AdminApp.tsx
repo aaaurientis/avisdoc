@@ -7,6 +7,7 @@ import ErreurBoundary from "./components/ErreurBoundary";
 import Login from "./pages/Login";
 import ReseauDepartements from "./pages/ReseauDepartements";
 import ReseauDepartement from "./pages/ReseauDepartement";
+import CarteDermatologues from "./pages/reseau/CarteDermatologues";
 import Dashboard from "./pages/Dashboard";
 import EspacesClients, { EspaceClientFiche } from "./pages/EspacesClients";
 import Crm from "./pages/Crm";
@@ -178,6 +179,7 @@ function Gate() {
           <Route path="/contacts/reseau" element={<Garde module="sante"><Contacts fixedType="Réseau d'Aval" /></Garde>} />
           <Route path="/reseau-aval" element={<Garde module="sante"><ReseauDepartements /></Garde>} />
           <Route path="/reseau-aval/:code" element={<Garde module="sante"><ReseauDepartement /></Garde>} />
+          <Route path="/dermatologues" element={<Garde module="sante"><CarteDermatologues /></Garde>} />
           <Route path="/journees" element={<Garde module="journee"><JourneesStatistiques /></Garde>} />
           <Route path="/journees/calendrier" element={<Garde module="journee"><JourneesCalendrier /></Garde>} />
           <Route path="/journees/expertises" element={<Garde module="journee"><JourneesExpertises /></Garde>} />

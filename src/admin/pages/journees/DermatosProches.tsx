@@ -17,7 +17,7 @@ import { Link } from "react-router-dom";
 import { Car, Loader2, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabaseAdmin as sb } from "../../data/supabaseAdmin";
-import { messageErreurFonction } from "../../lib/erreurFonction";
+import { chargerDepartement, departementsCharges, mettreAJourFrance } from "../../data/rppsDermatosRepo";
 import { DEPARTEMENTS } from "../../../../supabase/functions/_shared/reseau-rpps";
 import { fetchMapsKey, loadGoogleMaps } from "../../lib/googleMaps";
 import { localiserLieu } from "../../lib/geo";
@@ -100,20 +100,6 @@ async function departementsAutour(p: Point): Promise<string[]> {
     }
   }));
   return [...new Set(deps.filter((d) => d in DEPARTEMENTS))];
-}
-
-/** Départements déjà chargés dans le fichier RPPS des dermatologues. */
-export async function departementsCharges(): Promise<Map<string, { dermatologues: number; maj_le: string }>> {
-  const { data, error } = await sb.from("admin_rpps_dermatologues_deps").select("departement, dermatologues, maj_le");
-  if (error) return new Map();
-  return new Map((data ?? []).map((d: any) => [d.departement, d]));
-}
-
-/** Charge (ou recharge) un département depuis l'extraction RPPS. */
-export async function chargerDepartement(code: string): Promise<number> {
-  const { data, error } = await sb.functions.invoke("rpps-dermatologues", { body: { action: "departement", code } });
-  if (error) throw new Error(await messageErreurFonction(error));
-  return (data as { dermatologues?: number })?.dermatologues ?? 0;
 }
 
 type Trajet = { km: number; min: number } | null;
@@ -255,20 +241,11 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
   const [etape, setEtape] = useState("");
   const [france, setFrance] = useState<string | null>(null);
 
-  /** Charge (ou met à jour) le fichier RPPS de tous les départements, un par un. */
   const chargerFrance = async () => {
-    const codes = Object.keys(DEPARTEMENTS);
-    let erreurs = 0;
-    for (const [i, d] of codes.entries()) {
-      setFrance(`Fichier RPPS : ${DEPARTEMENTS[d]} (${i + 1}/${codes.length})…`);
-      try {
-        await chargerDepartement(d);
-      } catch {
-        erreurs++;
-      }
-    }
+    const erreurs = await mettreAJourFrance((m) => setFrance(m));
     setFrance(erreurs ? `Fichier RPPS mis à jour, ${erreurs} département(s) en erreur : relancez pour les reprendre.` : "Fichier RPPS mis à jour pour toute la France.");
   };
+
   const carte = useRef<HTMLDivElement>(null);
   const [carteErreur, setCarteErreur] = useState(false);
 
