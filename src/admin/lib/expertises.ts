@@ -333,3 +333,35 @@ export const rapportPossible = (nbDossiers: number) => nbDossiers > SEUIL_RAPPOR
 /** Ce qui s'affiche à la place d'un résultat masqué, et pourquoi. */
 export const MASQUE = "—";
 export const MOTIF_MASQUE = `Masqué : ${SEUIL_AIPD} dossiers ou moins (règle de l'AIPD).`;
+
+// ── Besoins de consultation et moyenne AvisDoc ──────────────────────────────
+
+export interface Repartition {
+  /** Avis dont la recommandation est renseignée (base des pourcentages). */
+  renseignes: number;
+  non: number;
+  consultation: number;
+  exerese: number;
+  /** Proportions (0–100, non arrondies) sur les avis renseignés. */
+  pConsultation: number;
+  pExerese: number;
+  /** Consultation conseillée + exérèse : besoins de nouvelles consultations. */
+  pOrientation: number;
+}
+
+export function repartition(liste: Expertise[]): Repartition {
+  const r = { renseignes: 0, non: 0, consultation: 0, exerese: 0 };
+  for (const e of new Map(liste.map((x) => [x.id, x])).values()) {
+    const i = issueDe(e);
+    if (!i) continue;
+    r.renseignes++;
+    if (i === "non-indispensable") r.non++;
+    else if (i === "consultation") r.consultation++;
+    else r.exerese++;
+  }
+  const p = (n: number) => (r.renseignes ? (n / r.renseignes) * 100 : 0);
+  return { ...r, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };
+}
+
+/** Moyenne AvisDoc : tous les avis rendus lors des journées de dépistage. */
+export const moyenneAvisdoc = (index: Map<string, Expertise[]>): Repartition => repartition([...index.values()].flat());

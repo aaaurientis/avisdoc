@@ -7,11 +7,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { CalendarRange } from "lucide-react";
 import { Download, Loader2, Printer } from "lucide-react";
 import logo from "@/assets/avisdoc-logo.png";
-import { fabriquerPdfRapport, type ContenuRapport } from "./rapportPdf";
+import { centPourCent, ecartMoyenne, fabriquerPdfRapport, type Besoins, type ContenuRapport } from "./rapportPdf";
 import { useExpertises, useJournees } from "../../data/journeesStore";
-import { cleJournee, issueDe, rapportPossible, resumer, SEUIL_RAPPORT, type Expertise } from "../../lib/expertises";
+import { cleJournee, issueDe, moyenneAvisdoc, rapportPossible, repartition, resumer, SEUIL_RAPPORT, type Expertise, type Repartition } from "../../lib/expertises";
 import { blocsJournees, datesRegroupement, memeRegroupement, type JourneeDepistage } from "../../lib/journees";
 
 // Charte AvisDoc.
@@ -32,19 +33,6 @@ const jourLong = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString
 const jourCourt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
-/** Pourcentages arrondis dont la somme fait exactement 100 (méthode du plus fort reste). */
-function centPourCent(valeurs: number[]): number[] {
-  const total = valeurs.reduce((s, v) => s + v, 0);
-  if (!total) return valeurs.map(() => 0);
-  const bruts = valeurs.map((v) => (v / total) * 100);
-  const arrondis = bruts.map(Math.floor);
-  let reste = 100 - arrondis.reduce((s, v) => s + v, 0);
-  for (const i of bruts.map((b, i) => [b - Math.floor(b), i]).sort((a, b) => b[0] - a[0]).map(([, i]) => i)) {
-    if (reste-- <= 0) break;
-    arrondis[i]++;
-  }
-  return arrondis;
-}
 const nb = (n: number) => n.toLocaleString("fr-FR");
 
 const POLICES =
@@ -131,7 +119,7 @@ function imprimer(titre: string) {
 
 export default function Rapport() {
   usePolicesCharte();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const { extraction, statut } = useJournees();
   const { index, statut: statutExp, source: sourceExp } = useExpertises();
 
@@ -181,10 +169,22 @@ export default function Rapport() {
     };
   }, [portee]);
 
+  // Référence : la moyenne de tous les avis rendus en journée sur la plateforme.
+  const reference = useMemo(() => moyenneAvisdoc(index), [index]);
   const contenu = useMemo(
-    () => (portee && rapportPossible(avis.length) ? contenuRapport(portee, lignes, avis, sourceExp?.date ?? "", nomDuRapport(portee)) : null),
-    [portee, lignes, avis, sourceExp],
+    () => (portee && rapportPossible(avis.length) ? contenuRapport(portee, lignes, avis, sourceExp?.date ?? "", nomDuRapport(portee), reference) : null),
+    [portee, lignes, avis, sourceExp, reference],
   );
+  // Rapport d'un contrat : période réglable (du / au), bornes incluses.
+  const changerPeriode = (cle: "du" | "au", v: string) => {
+    const n = new URLSearchParams(params);
+    if (v) n.set(cle, v);
+    else n.delete(cle);
+    setParams(n, { replace: true });
+  };
+  const periode = portee && !portee.uneJournee ? (
+    <Periode du={params.get("du") ?? ""} au={params.get("au") ?? ""} changer={changerPeriode} />
+  ) : null;
 
   if (statut !== "pret" || statutExp !== "pret") {
     return (
@@ -193,10 +193,11 @@ export default function Rapport() {
       </Ecran>
     );
   }
-  if (!portee) return <Ecran>Journée ou contrat introuvable dans l'extraction.</Ecran>;
+  if (!portee) return <Ecran>{periode}Aucune journée pour ce contrat sur cette période.</Ecran>;
   if (!rapportPossible(avis.length)) {
     return (
       <Ecran>
+        {periode}
         Rapport indisponible : {avis.length} expertise{avis.length > 1 ? "s" : ""} pour cette sélection. Il en faut plus de {SEUIL_RAPPORT}, pour que les chiffres ne puissent désigner personne.
       </Ecran>
     );
@@ -218,14 +219,37 @@ export default function Rapport() {
         }
         .rapport-page, .rapport-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       `}</style>
-      {contenu && <Actions contenu={contenu} />}
-      <Page portee={portee} lignes={lignes} avis={avis} dateExport={sourceExp?.date ?? ""} />
+      {contenu && <Actions contenu={contenu} periode={periode} />}
+      <Page portee={portee} lignes={lignes} avis={avis} dateExport={sourceExp?.date ?? ""} reference={reference} />
     </div>
   );
 }
 
 /** Le PDF est préparé dès que le rapport est affiché (polices chargées) ; le clic l'enregistre aussitôt. */
-function Actions({ contenu }: { contenu: ContenuRapport }) {
+/** Choix de la période du rapport (entre deux dates). */
+function Periode({ du, au, changer }: { du: string; au: string; changer: (cle: "du" | "au", v: string) => void }) {
+  const champ = { border: `1px solid ${C.filet}`, borderRadius: 999, padding: "8px 12px", fontFamily: SANS, fontSize: 13, color: C.marine, background: "#fff" } as const;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontFamily: SANS, fontSize: 13, color: C.ardoise }}>
+      <CalendarRange size={16} />
+      <label>
+        Du{" "}
+        <input type="date" value={du} max={au || undefined} onChange={(e) => changer("du", e.target.value)} style={champ} />
+      </label>
+      <label>
+        au{" "}
+        <input type="date" value={au} min={du || undefined} onChange={(e) => changer("au", e.target.value)} style={champ} />
+      </label>
+      {(du || au) && (
+        <button type="button" onClick={() => { changer("du", ""); changer("au", ""); }} style={{ ...champ, cursor: "pointer" }}>
+          Toute la période
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Actions({ contenu, periode }: { contenu: ContenuRapport; periode?: React.ReactNode }) {
   const [pdf, setPdf] = useState<{ blob: Blob; nom: string } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   useEffect(() => {
@@ -248,7 +272,8 @@ function Actions({ contenu }: { contenu: ContenuRapport }) {
   const bouton = { display: "inline-flex", alignItems: "center", gap: 8, borderRadius: 999, padding: "10px 18px", fontWeight: 600, cursor: "pointer" } as const;
   return (
     <div className="rapport-actions" style={{ maxWidth: "210mm", margin: "0 auto 16px", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, fontFamily: SANS }}>
-      {erreur && <span style={{ color: C.orange, fontSize: 13, marginRight: "auto" }}>Le PDF n'a pas pu être fabriqué : {erreur}</span>}
+      <div style={{ marginRight: "auto" }}>{periode}</div>
+      {erreur && <span style={{ color: C.orange, fontSize: 13 }}>Le PDF n'a pas pu être fabriqué : {erreur}</span>}
       <button type="button" onClick={() => imprimer(document.title)} style={{ ...bouton, background: "#fff", color: C.marine, border: `1px solid ${C.filet}` }}>
         <Printer size={16} /> Imprimer
       </button>
@@ -268,7 +293,19 @@ function Ecran({ children }: { children: React.ReactNode }) {
 }
 
 /** Ce que dit le rapport, pour le PDF dessiné (mêmes calculs que la page affichée ci-dessous). */
-function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], dateExport: string, nomFichier: string): ContenuRapport {
+/** Besoins de nouvelles consultations de la sélection, et la moyenne AvisDoc en référence. */
+function besoinsDe(avis: Expertise[], reference: Repartition): Besoins | null {
+  const r = repartition(avis);
+  if (!r.renseignes || !reference.renseignes) return null;
+  return {
+    total: { n: r.consultation + r.exerese, p: r.pOrientation, reference: reference.pOrientation },
+    consultation: { n: r.consultation, p: r.pConsultation, reference: reference.pConsultation },
+    exerese: { n: r.exerese, p: r.pExerese, reference: reference.pExerese },
+    baseReference: reference.renseignes,
+  };
+}
+
+function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], dateExport: string, nomFichier: string, reference: Repartition): ContenuRapport {
   const r = resumer(avis);
   const n = { non: 0, consult: 0, exerese: 0 };
   for (const e of avis) {
@@ -295,10 +332,11 @@ function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], date
       [`${pConsult + pExerese} %`, "des avis orientant vers un dermatologue"],
     ],
     recos: [
-      { label: "Consultation dermatologique non indispensable", n: n.non, p: pNon, couleur: C.cyan },
-      { label: "Consultation dermatologique conseillée", n: n.consult, p: pConsult, couleur: C.marine },
-      { label: "Exérèse indispensable", n: n.exerese, p: pExerese, couleur: C.orange },
+      { label: "Consultation dermatologique non indispensable", n: n.non, p: pNon, couleur: C.cyan, reference: 100 - reference.pOrientation },
+      { label: "Consultation dermatologique conseillée", n: n.consult, p: pConsult, couleur: C.marine, reference: reference.pConsultation },
+      { label: "Exérèse indispensable", n: n.exerese, p: pExerese, couleur: C.orange, reference: reference.pExerese },
     ],
+    besoins: besoinsDe(avis, reference),
     texteRecos:
       `Dans ${pNon} % des avis, le dermatologue a jugé qu'une consultation n'était pas nécessaire. Pour les ${nb(n.consult + n.exerese)} autres, une consultation dermatologique a été conseillée` +
       (n.exerese ? `, dont ${nb(n.exerese)} avec une exérèse jugée indispensable` : "") +
@@ -312,7 +350,7 @@ function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], date
         ]
       : null,
     journees: portee.uneJournee ? null : tableauJournees(lignes).map((l) => ({ date: l.date, lieu: l.lieu, avis: nb(l.avis), suivi: l.suivi, niveau: l.niveau })),
-    note: `Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_RAPPORT} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
+    note: `Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Moyenne AvisDoc : l'ensemble des avis rendus lors des journées de dépistage (${nb(reference.renseignes)} avis). Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_RAPPORT} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
     moisEdition: capitaliser(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })),
   };
 }
@@ -406,7 +444,8 @@ interface Portee {
   periode?: { du: string | null; au: string | null };
 }
 
-function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Ligne[]; avis: Expertise[]; dateExport: string }) {
+function Page({ portee, lignes, avis, dateExport, reference }: { portee: Portee; lignes: Ligne[]; avis: Expertise[]; dateExport: string; reference: Repartition }) {
+  const besoins = besoinsDe(avis, reference);
   const r = resumer(avis);
   const n = { non: 0, consult: 0, exerese: 0 };
   for (const e of avis) {
@@ -424,9 +463,9 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
   const delaiFiable = r.delais.mesures > SEUIL_RAPPORT && r.delais.mediane !== null;
 
   const recos = [
-    { label: "Consultation dermatologique non indispensable", n: n.non, p: pNon, couleur: C.cyan },
-    { label: "Consultation dermatologique conseillée", n: n.consult, p: pConsult, couleur: C.marine },
-    { label: "Exérèse indispensable", n: n.exerese, p: pExerese, couleur: C.orange },
+    { label: "Consultation dermatologique non indispensable", n: n.non, p: pNon, couleur: C.cyan, reference: 100 - reference.pOrientation },
+    { label: "Consultation dermatologique conseillée", n: n.consult, p: pConsult, couleur: C.marine, reference: reference.pConsultation },
+    { label: "Exérèse indispensable", n: n.exerese, p: pExerese, couleur: C.orange, reference: reference.pExerese },
   ];
 
   return (
@@ -485,6 +524,35 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
         ))}
       </div>
 
+      {/* Besoins de nouvelles consultations : mis en avant, avec la moyenne AvisDoc en référence */}
+      {besoins && (
+        <div className="rapport-bloc" style={{ marginTop: "6mm", background: "#FDF1EA", border: "1px solid #F6D3BE", borderRadius: 14, padding: "14px 16px", display: "grid", gridTemplateColumns: "1.25fr 1fr 1fr", gap: 16 }}>
+          <div>
+            <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.14em", color: C.orange }}>BESOINS DE NOUVELLES CONSULTATIONS</div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 }}>
+              <span style={{ fontFamily: SERIF, fontSize: 38, fontWeight: 600, color: C.orange, lineHeight: 1 }}>{nb(besoins.total.n)}</span>
+              <span style={{ fontSize: 11.5, lineHeight: 1.3 }}>personnes orientées vers un dermatologue</span>
+            </div>
+            <div style={{ marginTop: 6, fontSize: 11.5, fontWeight: 700 }}>{Math.round(besoins.total.p)} % des avis</div>
+            <div style={{ fontSize: 10.5, color: C.ardoise }}>
+              Moyenne AvisDoc : {Math.round(besoins.total.reference)} % · {ecartMoyenne(besoins.total.p, besoins.total.reference)}
+            </div>
+          </div>
+          {(
+            [
+              ["Consultation dermatologique conseillée", besoins.consultation],
+              ["Exérèse indispensable", besoins.exerese],
+            ] as const
+          ).map(([libelle, v]) => (
+            <div key={libelle} style={{ borderLeft: "1px solid #F6D3BE", paddingLeft: 14 }}>
+              <div style={{ fontFamily: SERIF, fontSize: 26, fontWeight: 600, lineHeight: 1, marginTop: 14 }}>{Math.round(v.p)} %</div>
+              <div style={{ marginTop: 4, fontSize: 11 }}>{libelle} ({nb(v.n)} avis)</div>
+              <div style={{ marginTop: 2, fontSize: 10.5, color: C.ardoise }}>Moyenne AvisDoc : {Math.round(v.reference)} %</div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Recommandations */}
       <Section numero="01" titre="Ce que les dermatologues ont recommandé" />
       <div style={{ display: "flex", height: 16, borderRadius: 8, overflow: "hidden", gap: 2 }}>
@@ -497,7 +565,8 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
           <div key={x.label} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12 }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: x.couleur, flex: "none" }} />
             <span style={{ flex: 1 }}>{x.label}</span>
-            <span style={{ fontWeight: 700 }}>{x.p} %</span>
+            <span style={{ fontSize: 10.5, color: C.taupe }}>moy. AvisDoc {Math.round(x.reference)} %</span>
+            <span style={{ width: 44, textAlign: "right", fontWeight: 700 }}>{x.p} %</span>
             <span style={{ width: 70, textAlign: "right", color: C.ardoise }}>{nb(x.n)} avis</span>
           </div>
         ))}

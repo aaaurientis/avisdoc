@@ -25,6 +25,35 @@ export const COULEURS = {
   carte: "#ECE6DC",
 };
 
+export interface Besoins {
+  /** Consultation conseillée + exérèse. */
+  total: { n: number; p: number; reference: number };
+  consultation: { n: number; p: number; reference: number };
+  exerese: { n: number; p: number; reference: number };
+  /** Base de la moyenne AvisDoc (nombre d'avis). */
+  baseReference: number;
+}
+
+/** « 5 points de plus que la moyenne AvisDoc » / « dans la moyenne AvisDoc ». */
+export function ecartMoyenne(p: number, reference: number): string {
+  const d = Math.round(p - reference);
+  if (Math.abs(d) <= 1) return "dans la moyenne AvisDoc";
+  return `${Math.abs(d)} point${Math.abs(d) > 1 ? "s" : ""} ${d > 0 ? "au-dessus" : "en dessous"} de la moyenne AvisDoc`;
+}
+
+/** Pourcentages arrondis dont la somme fait exactement 100 (méthode du plus fort reste). */
+export function centPourCent(valeurs: number[]): number[] {
+  const total = valeurs.reduce((s, v) => s + v, 0);
+  if (!total) return valeurs.map(() => 0);
+  const bruts = valeurs.map((v) => (v / total) * 100);
+  const arrondis = bruts.map(Math.floor);
+  let reste = 100 - arrondis.reduce((s, v) => s + v, 0);
+  for (const i of bruts.map((b, i) => [b - Math.floor(b), i]).sort((a, b) => b[0] - a[0]).map(([, i]) => i)) {
+    if (reste-- <= 0) break;
+    arrondis[i]++;
+  }
+  return arrondis;
+}
 /** Tout ce que le rapport affiche, calculé une fois (page et PDF disent la même chose). */
 export interface ContenuRapport {
   nomFichier: string;
@@ -34,7 +63,9 @@ export interface ContenuRapport {
   edite: string;
   donneesArretees: string | null;
   chiffres: [string, string][];
-  recos: { label: string; p: number; n: number; couleur: string }[];
+  recos: { label: string; p: number; n: number; couleur: string; reference?: number }[];
+  /** Besoins de nouvelles consultations, avec la moyenne AvisDoc en référence. */
+  besoins: Besoins | null;
   texteRecos: string;
   /** Absent quand le délai repose sur trop peu d'avis mesurés. */
   delais: [string, string][] | null;
@@ -162,7 +193,47 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
     police("HG400", 7.6, COULEURS.ardoise);
     paragraphe(libelle, x + 3.6, y + 15.2, lCarte - 7, 3.4);
   });
-  y += hCarte + 10;
+  y += hCarte + 6;
+
+  // ── Besoins de nouvelles consultations (mis en avant) ──
+  if (c.besoins) {
+    const b = c.besoins;
+    const hB0 = 32;
+    carte(L, y, LARGEUR, hB0, "#FDF1EA", "#F6D3BE");
+    police("HG700", 7, COULEURS.orange);
+    texte("BESOINS DE NOUVELLES CONSULTATIONS", L + 5, y + 6.5, { espacement: 0.4 });
+    const lGauche = 74;
+    police("NR600", 26, COULEURS.orange);
+    texte(b.total.n.toLocaleString("fr-FR"), L + 5, y + 17.5);
+    const lNombre = doc.getTextWidth(net(b.total.n.toLocaleString("fr-FR")));
+    police("HG400", 8.4, COULEURS.marine);
+    paragraphe("personnes orientées vers un dermatologue", L + 7 + lNombre, y + 13.4, Math.min(38, lGauche - lNombre - 12), 3.6);
+    police("HG700", 8.4, COULEURS.marine);
+    texte(`${Math.round(b.total.p)} % des avis`, L + 5, y + 24.5);
+    police("HG400", 7.6, COULEURS.ardoise);
+    texte(`Moyenne AvisDoc : ${Math.round(b.total.reference)} %`, L + 5, y + 28.4);
+    const colonnes: [string, { n: number; p: number; reference: number }][] = [
+      ["Consultation conseillée", b.consultation],
+      ["Exérèse indispensable", b.exerese],
+    ];
+    const xCol = L + lGauche + 4;
+    const lCol = (R - 5 - xCol - 4) / 2;
+    doc.setDrawColor("#F6D3BE");
+    doc.setLineWidth(0.3);
+    doc.line(xCol - 3, y + 10, xCol - 3, y + hB0 - 4);
+    colonnes.forEach(([libelle, v], i) => {
+      const xc = xCol + i * (lCol + 4);
+      police("NR600", 17, COULEURS.marine);
+      texte(`${Math.round(v.p)} %`, xc, y + 17);
+      police("HG400", 7.6, COULEURS.marine);
+      paragraphe(`${libelle} (${v.n.toLocaleString("fr-FR")} avis)`, xc, y + 22.4, lCol, 3.3);
+      police("HG400", 7.2, COULEURS.ardoise);
+      texte(`Moyenne AvisDoc : ${Math.round(v.reference)} %`, xc, y + 28.4);
+    });
+    y += hB0 + 9;
+  } else {
+    y += 4;
+  }
 
   // ── 01 Recommandations ──
   y = titreSection("01", "Ce que les dermatologues ont recommandé", y);
@@ -194,6 +265,10 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
     doc.roundedRect(L, y - 2.6, 2.8, 2.8, 0.5, 0.5, "F");
     police("HG400", 9, COULEURS.marine);
     texte(r.label, L + 5.5, y);
+    if (r.reference !== undefined) {
+      police("HG400", 7.6, COULEURS.taupe);
+      texte(`moy. AvisDoc ${Math.round(r.reference)} %`, 146, y, { align: "right" });
+    }
     police("HG700", 9, COULEURS.marine);
     texte(`${r.p} %`, 166, y, { align: "right" });
     police("HG400", 9, COULEURS.ardoise);
