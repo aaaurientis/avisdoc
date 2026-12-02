@@ -414,7 +414,7 @@ export default function Fiche() {
     try {
       await reqRepo.supprimer(id);
       toast.success(`Profil de ${nom} supprimé.`);
-      navigate("/infirmieres");
+      navigate("/requerants");
     } catch (e) {
       console.error(e);
       toast.error(e instanceof Error ? e.message : "La suppression a échoué.");
@@ -439,7 +439,7 @@ export default function Fiche() {
   if (!dossier) {
     return (
       <div className="py-16 text-center text-sm text-muted-foreground">
-        <Link to="/infirmieres" className="text-avisdoc-teal hover:underline">← Retour aux inscriptions</Link>
+        <Link to="/requerants" className="text-avisdoc-teal hover:underline">← Retour aux requérants</Link>
       </div>
     );
   }
@@ -460,7 +460,7 @@ export default function Fiche() {
 
   return (
     <div>
-      <Link to="/infirmieres" className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
+      <Link to="/requerants" className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
         <ArrowLeft className="size-4" /> Inscriptions
       </Link>
 

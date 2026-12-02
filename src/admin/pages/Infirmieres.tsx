@@ -202,7 +202,7 @@ export default function Infirmieres() {
                 style={{ gridTemplateColumns: COLS }}
               >
                 <Link
-                  to={`/infirmieres/${i.id}`}
+                  to={`/requerants/${i.id}`}
                   className="min-w-0 truncate text-[13.5px] font-semibold text-avisdoc-ink hover:text-avisdoc-teal hover:underline"
                 >
                   {i.prenom} {i.nom}
