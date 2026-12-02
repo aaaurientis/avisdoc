@@ -34,6 +34,15 @@ export default function EspaceClientCard({
   const [busy, setBusy] = useState(false);
   const [newDom, setNewDom] = useState("");
   const [newUser, setNewUser] = useState("");
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+
+  // Aperçu du logo ; l'empreinte change à chaque remplacement → nouveau lien.
+  useEffect(() => {
+    if (!info?.logo_path) { setLogoUrl(null); return; }
+    let actif = true;
+    void espaceRepo.logoUrl(info.logo_path).then((u) => { if (actif) setLogoUrl(u); });
+    return () => { actif = false; };
+  }, [info?.logo_path, info?.logo_sha256]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function recharger() {
@@ -115,6 +124,11 @@ export default function EspaceClientCard({
         <p className="mb-2 text-[12px] text-muted-foreground">
           PNG ou SVG à fond transparent, hauteur ≥ 200 px. Apposé uniquement sur les documents qui l'admettent (jamais les documents médicaux).
         </p>
+        {logoUrl && (
+          <div className="mb-3 inline-flex rounded-2xl border border-border bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] p-4">
+            <img src={logoUrl} alt={`Logo de ${clientName}`} className="h-16 max-w-[260px] object-contain" />
+          </div>
+        )}
         <div className="flex items-center gap-3">
           <button className={btnPrimary} disabled={busy} onClick={() => fileRef.current?.click()}>
             {info?.logo_path ? "Remplacer le logo" : "Téléverser un logo"}

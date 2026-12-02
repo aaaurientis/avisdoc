@@ -48,6 +48,12 @@ export const espaceRepo = {
     if (error) throw error;
   },
 
+  /** Lien signé (1 h) pour afficher le logo — le bucket est privé. */
+  async logoUrl(path: string): Promise<string | null> {
+    const { data } = await sb.storage.from("espace-logos").createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
+  },
+
   async domaines(clientId: string): Promise<Domaine[]> {
     const { data } = await sb.from("admin_client_domaines")
       .select("id, domaine").eq("client_id", clientId).order("domaine");
