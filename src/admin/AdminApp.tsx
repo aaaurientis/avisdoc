@@ -3,6 +3,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminDataProvider } from "./data/AdminDataContext";
 import AppShell from "./components/AppShell";
+import ErreurBoundary from "./components/ErreurBoundary";
 import Login from "./pages/Login";
 import ReseauDepartements from "./pages/ReseauDepartements";
 import ReseauDepartement from "./pages/ReseauDepartement";
@@ -204,7 +205,9 @@ export default function AdminApp() {
   return (
     <AuthProvider>
       <HashRouter>
-        <Gate />
+        <ErreurBoundary>
+          <Gate />
+        </ErreurBoundary>
       </HashRouter>
       <Sonner />
       {/* Une seule fenêtre de confirmation pour tout le Hub. */}
