@@ -158,6 +158,16 @@ async function trajetsGoogle(origine: Point, dests: Point[]): Promise<Trajet[]> 
 
 export type ResultatLieu = { origine: Point; liste: DermatoProche[] };
 
+/** Les dermatologues du plus rapide au plus lent à rejoindre en voiture (à défaut, à la distance). */
+export const parTrajet = (liste: DermatoProche[]) =>
+  [...liste].sort((a, b) => (a.trajetMin ?? Infinity) - (b.trajetMin ?? Infinity) || (a.trajetKm ?? a.km) - (b.trajetKm ?? b.km));
+
+/** Le plus rapide à rejoindre : temps et distance par la route. */
+const premierDe = (liste: DermatoProche[]) => {
+  const p = parTrajet(liste)[0];
+  return { premier_min: p?.trajetMin ?? null, premier_km: p ? p.trajetKm ?? p.km : null };
+};
+
 /** Clé d'un lieu : l'adresse sans accents, ponctuation ni casse. */
 export const cleLieu = (adresse: string) =>
   adresse.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -176,12 +186,16 @@ export interface LigneLieu {
 export async function lieuxCalcules(): Promise<Map<string, LigneLieu>> {
   const out = new Map<string, LigneLieu>();
   for (let de = 0; de < 20_000; de += 1000) {
-    const { data, error } = await sb.from("admin_lieux_dermatos").select("cle, adresse, premier_min, premier_km, moyenne_km, estime, calcule_le").order("cle").range(de, de + 999);
+    const { data, error } = await sb.from("admin_lieux_dermatos").select("cle, adresse, premier_min, premier_km, moyenne_km, estime, calcule_le, dermatos").order("cle").range(de, de + 999);
     if (error) {
       if (/relation|does not exist|schema cache/i.test(error.message)) throw new Error("Migration 0107 (accès aux dermatologues) à exécuter.");
       throw new Error(error.message);
     }
-    for (const l of (data ?? []) as LigneLieu[]) out.set(l.cle, l);
+    // Le « plus proche » se relit dans le détail : avant le 02/12/2026, c'était le plus proche à vol
+    // d'oiseau, pas le plus rapide par la route.
+    for (const { dermatos, ...l } of (data ?? []) as (LigneLieu & { dermatos?: DermatoProche[] | null })[]) {
+      out.set(l.cle, dermatos?.length ? { ...l, ...premierDe(dermatos) } : l);
+    }
     if (!data || data.length < 1000) break;
   }
   return out;
@@ -214,22 +228,22 @@ export function useLieuxDermatos(): { lieux: Map<string, LigneLieu> | null; erre
 async function lireLieu(adresse: string): Promise<ResultatLieu | null> {
   const { data } = await sb.from("admin_lieux_dermatos").select("lat, lng, dermatos").eq("cle", cleLieu(adresse)).maybeSingle();
   if (!data || data.lat == null) return null;
-  return { origine: { lat: data.lat, lng: data.lng }, liste: (data.dermatos ?? []) as DermatoProche[] };
+  return { origine: { lat: data.lat, lng: data.lng }, liste: parTrajet((data.dermatos ?? []) as DermatoProche[]) };
 }
 
 async function enregistrerLieu(adresse: string, r: ResultatLieu): Promise<void> {
-  const p = r.liste[0];
+  const premier = premierDe(r.liste);
   const routes = r.liste.map((d) => d.trajetKm ?? d.km);
   const { error } = await sb.from("admin_lieux_dermatos").upsert({
     cle: cleLieu(adresse), adresse, lat: r.origine.lat, lng: r.origine.lng, dermatos: r.liste,
-    premier_min: p?.trajetMin ?? null, premier_km: p ? p.trajetKm ?? p.km : null,
+    ...premier,
     moyenne_km: routes.length ? routes.reduce((s, x) => s + x, 0) / routes.length : null,
     estime: r.liste.some((d) => d.estime), calcule_le: new Date().toISOString(),
   });
   if (error) console.warn("Enregistrement de l'accès aux dermatologues impossible :", error.message);
   else if (lieuxCache) {
     lieuxCache = new Map(lieuxCache).set(cleLieu(adresse), {
-      cle: cleLieu(adresse), adresse, premier_min: p?.trajetMin ?? null, premier_km: p ? p.trajetKm ?? p.km : null,
+      cle: cleLieu(adresse), adresse, ...premier,
       moyenne_km: routes.length ? routes.reduce((s, x) => s + x, 0) / routes.length : null,
       estime: r.liste.some((d) => d.estime), calcule_le: new Date().toISOString(),
     });
@@ -294,7 +308,7 @@ async function calculer(adresse: string, suivre: (m: string) => void): Promise<{
       estime: !t,
     } satisfies DermatoProche;
   });
-  return { origine, liste };
+  return { origine, liste: parTrajet(liste) };
 }
 
 export const duree = (min: number | null | undefined) => {

@@ -68,4 +68,22 @@ describe("taux normalisé par zone", () => {
     const m = ajusterModele([{ zone: "A", requis: "R", mois: null, positif: false }, { zone: "A", requis: "R", mois: null, positif: false }]);
     expect(m.attendus.every((p) => p >= 0 && p < 0.1)).toBe(true);
   });
+
+  it("retire l'effet du secteur : une zone de BTP n'est pas « à risque » à cause de son seul public", () => {
+    const r = hasard(3);
+    const avis: AvisZone[] = [];
+    // Même risque de base partout ; le BTP double la probabilité. La zone B n'a que du BTP.
+    for (let i = 0; i < 1500; i++) {
+      const btp = i % 2 === 0;
+      avis.push({ zone: "A", requis: "R" + (i % 3), mois: 1 + (i % 12), secteur: btp ? "btp" : "services", positif: r() < (btp ? 0.2 : 0.1) });
+    }
+    for (let i = 0; i < 800; i++) avis.push({ zone: "B", requis: "R" + (i % 3), mois: 1 + (i % 12), secteur: "btp", positif: r() < 0.2 });
+    const sans = analyserZones(avis.map(({ secteur: _s, ...a }) => a)).zones.find((z) => z.zone === "B")!;
+    const avec = analyserZones(avis);
+    const B = avec.zones.find((z) => z.zone === "B")!;
+    expect(sans.lisse).toBeGreaterThan(1.2); // sans le secteur : faux signal
+    expect(B.lisse).toBeGreaterThan(0.85);
+    expect(B.lisse).toBeLessThan(1.15);
+    expect(avec.modele.secteurs.get("btp")!).toBeGreaterThan(avec.modele.secteurs.get("services")!);
+  });
 });

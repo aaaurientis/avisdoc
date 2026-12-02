@@ -118,3 +118,50 @@ export async function clientsQonto(): Promise<ClientQonto[]> {
   const clients = ((data as { clients?: { id: string; name: string }[] })?.clients ?? []).map((c) => ({ id: c.id, name: c.name || "(sans nom)" }));
   return clients.sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }
+
+// ── Registre des clients Qonto (Zones à risque) ──────────────────────────────
+// SIREN → code NAF et catégorie juridique (annuaire public des entreprises, via la fonction qonto).
+// L'appel prend plusieurs secondes : gardé 30 jours dans le navigateur ; « Recalculer » le relance.
+
+export interface RegistreClient {
+  id: string;
+  name: string;
+  siren: string | null;
+  naf: string | null;
+  nature_juridique: string | null;
+  nom_registre: string | null;
+}
+
+const CLE_REGISTRE = "avisdoc.registre-clients.v1";
+const DUREE_REGISTRE = 30 * 24 * 3600 * 1000;
+
+export function registreEnCache(): { clients: RegistreClient[]; le: string } | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLE_REGISTRE) ?? "null");
+    return c && Date.now() - Date.parse(c.le) < DUREE_REGISTRE ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function registreClients(forcer = false): Promise<{ clients: RegistreClient[]; le: string }> {
+  if (!forcer) {
+    const c = registreEnCache();
+    if (c) return c;
+  }
+  let clients: RegistreClient[];
+  if (demo) {
+    clients = DEMO_CLIENTS.map((c) => ({ id: c.id, name: c.name, siren: null, naf: null, nature_juridique: null, nom_registre: null }));
+  } else {
+    const { data, error } = await sb.functions.invoke("qonto", { body: { action: "registre_clients" } });
+    if (error) throw new Error(`Registre des clients indisponible : ${error.message}`);
+    clients = ((data as { clients?: RegistreClient[] })?.clients ?? []);
+  }
+  const res = { clients, le: new Date().toISOString() };
+  try {
+    localStorage.setItem(CLE_REGISTRE, JSON.stringify(res));
+  } catch {
+    /* stockage indisponible : on relira la prochaine fois */
+  }
+  return res;
+}

@@ -30,6 +30,15 @@ avec une option pour voir le **risque** seul.
   « travail en extérieur » (agriculture, construction, espaces verts, transport…).
 - **Sinon** (partenaire) : « **collectivité locale** » ou « **entreprise inconnue** ».
 
+### Mise en œuvre (étapes 1 et 2)
+
+- Page Statistiques › Zones à risque (`src/admin/pages/journees/Risque.tsx`, modèle `src/admin/lib/risque.ts`).
+- Secteur : `src/admin/lib/secteurs.ts` (NAF → agriculture, BTP, espaces verts, transport, eau/déchets/
+  carrières, industrie, services ; catégorie juridique 7xxx ou NAF 84 → collectivité). Le registre vient de
+  la fonction `qonto` (action `registre_clients`, annuaire public des entreprises), gardé 30 jours dans le
+  navigateur ; le bouton « Recalculer » le relit et relance le calcul.
+- « Client direct » = typologie dont le nom contient « direct ».
+
 ## 3. Profil des zones (données publiques)
 
 | Donnée | Source | Maille |
