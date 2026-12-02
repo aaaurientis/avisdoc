@@ -15,7 +15,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   lireExpertisesParJournee, lireJourneesClient, s3Configure, statsJournee, type JourneeClient,
 } from "../_shared/journees-export.ts";
-import { nettoyerFiche, type Fiche } from "../_shared/fiche-logistique.ts";
+import { champsFiges, nettoyerFiche, type Fiche } from "../_shared/fiche-logistique.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -111,7 +111,7 @@ serve(async (req) => {
       if (!j) return json({ error: "Journée introuvable." }, 404);
       if (j.date < today) return json({ error: "La journée est passée : la fiche n'est plus modifiable." }, 409);
       const { data: ex } = await admin.from("admin_journee_logistique").select("fiche").eq("cle", j.cle).maybeSingle();
-      const fiche: Fiche = nettoyerFiche(body.fiche, (ex?.fiche ?? {}) as Fiche, false);
+      const fiche: Fiche = { ...nettoyerFiche(body.fiche, (ex?.fiche ?? {}) as Fiche, false), ...champsFiges(client.company ?? "", j.date) };
       const { error } = await admin.from("admin_journee_logistique").upsert({
         cle: j.cle, client_id: client.id, date: j.date, lieu: j.lieu, fiche, maj_par: email, maj_le: new Date().toISOString(),
       });

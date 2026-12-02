@@ -50,7 +50,7 @@ export function FormulaireFiche({
           <div className="grid gap-3 sm:grid-cols-2">
             {s.champs.filter((c) => visible(c, f)).map((c) => {
               const id = `fl-${c.cle}`;
-              const bloque = !!c.avisdoc && !avisdoc;
+              const bloque = !!c.fige || (!!c.avisdoc && !avisdoc);
               const large = c.type === "long" || c.type === "case" || c.type === "ouiNon";
               if (c.type === "case") {
                 return (
@@ -97,7 +97,7 @@ export function FormulaireFiche({
                       min={c.type === "nombre" ? 0 : undefined}
                       value={f[c.cle] === null || f[c.cle] === undefined ? "" : String(f[c.cle])}
                       onChange={(e) => maj(c.cle, e.target.value)}
-                      placeholder={bloque ? "Rempli par AvisDoc" : undefined}
+                      placeholder={bloque && !c.fige ? "Rempli par AvisDoc" : undefined}
                       className={INPUT}
                     />
                   )}

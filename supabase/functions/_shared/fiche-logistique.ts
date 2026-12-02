@@ -21,6 +21,8 @@ export interface ChampFiche {
   type: TypeChamp;
   /** Rempli par AvisDoc (Hub) ; en lecture seule pour le client. */
   avisdoc?: boolean;
+  /** Repris de la journée (entreprise, date) : jamais modifiable. */
+  fige?: boolean;
   /** N'apparaît que si la condition (autre champ) est remplie. */
   si?: { cle: string; valeur: boolean };
 }
@@ -34,10 +36,10 @@ export const FICHE_LOGISTIQUE: SectionFiche[] = [
   {
     titre: "Identification de l'établissement",
     champs: [
-      { cle: "entreprise", label: "Entreprise", type: "texte" },
+      { cle: "entreprise", label: "Entreprise", type: "texte", fige: true },
       { cle: "adresse", label: "Adresse", type: "long" },
       { cle: "acces", label: "Code d'accès / étage / bâtiment", type: "texte" },
-      { cle: "dates", label: "Date(s) de la journée", type: "texte" },
+      { cle: "dates", label: "Date(s) de la journée", type: "texte", fige: true },
       { cle: "salaries", label: "Nombre de salariés attendus", type: "nombre" },
     ],
   },
@@ -88,6 +90,13 @@ export const CONTACT_AVISDOC = {
 
 export type ValeurFiche = string | number | boolean | null;
 export type Fiche = Record<string, ValeurFiche>;
+
+/** Date de la fiche, en toutes lettres : « jeudi 3 décembre 2026 ». */
+export const dateFiche = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** Champs figés : toujours ceux de la journée, quoi qu'envoie le formulaire. */
+export const champsFiges = (entreprise: string, dateIso: string): Fiche => ({ entreprise, dates: dateFiche(dateIso) });
 
 const CHAMPS = FICHE_LOGISTIQUE.flatMap((s) => s.champs);
 
