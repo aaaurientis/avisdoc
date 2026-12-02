@@ -1,15 +1,22 @@
 // Menu Clients › Espaces clients : les espaces client.avisdoc.fr de chaque client
 // (utilisateurs, connexions, documents, journées), et la fiche de gestion d'un espace.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Check, ExternalLink, Pencil, Plus, Search, Send, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, Card, Modal, PageHeader } from "../components/ui";
 import { confirmer } from "../components/Confirmation";
 import { espaceRepo } from "../espace/espaceRepo";
 import { frDate } from "../lib/format";
 import { cn } from "@/lib/utils";
-import EspaceClientCard from "../espace/EspaceClientCard";
+import {
+  BoutonInviterTous, BoutonRegenerer, EspaceDocuments, EspaceIdentite, EspaceMessages, EspaceUtilisateurs,
+  etatUtilisateur, useEspaceClient,
+} from "../espace/EspaceClientCard";
+import {
+  BTN_PRINCIPAL, BTN_SECONDAIRE, CHAMP, Chargement, DeuxColonnes, EnTeteFiche, Info, LienRetour, ListeInfos,
+  Parcours, ProchaineAction, Section, initialesDe, type Etape, type Prochaine,
+} from "../components/gabarit";
 import RendezVousCard from "../espace/RendezVousCard";
 import { CLIENT_APP_URL } from "../espace/rdvRepo";
 import { espacesRepo, type ClientExistant, type EspaceResume, type EtatEspace } from "../espace/espacesRepo";
@@ -275,22 +282,44 @@ export function EspaceClientFiche() {
   const { id } = useParams<{ id: string }>();
   const [client, setClient] = useState<{ id: string; company: string; stage: string; crm: string } | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!id) return;
+    espacesRepo.client(id).then(setClient).finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) return <Chargement />;
+  if (!client) {
+    return (
+      <Chargement>
+        Client introuvable. <Link to="/espace-clients" className="text-avisdoc-teal hover:underline">← Espaces clients</Link>
+      </Chargement>
+    );
+  }
+  return <FicheEspace client={client} onRenomme={(company) => setClient({ ...client, company })} />;
+}
+
+function FicheEspace({ client, onRenomme }: {
+  client: { id: string; company: string; stage: string; crm: string };
+  onRenomme: (company: string) => void;
+}) {
+  const e = useEspaceClient(client.id);
   const [edition, setEdition] = useState<string | null>(null);
+  const logoRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
   const renommer = async () => {
-    if (!client || !edition?.trim()) return;
+    if (!edition?.trim()) return;
     try {
       await espacesRepo.renommer(client.id, edition);
-      setClient({ ...client, company: edition.trim() });
+      onRenomme(edition.trim());
       setEdition(null);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Renommage impossible.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Renommage impossible.");
     }
   };
 
   const supprimer = async () => {
-    if (!client) return;
     const ok = await confirmer({
       titre: `Supprimer l'espace de ${client.company} ?`,
       message: "Les utilisateurs perdent leur accès à client.avisdoc.fr ; le logo, les documents générés et les rendez-vous sont effacés. C'est définitif.",
@@ -302,70 +331,138 @@ export function EspaceClientFiche() {
       await espaceRepo.supprimerClient(client.id);
       toast.success("Espace supprimé.");
       navigate("/espace-clients");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Suppression impossible.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Suppression impossible.");
     }
   };
 
-  useEffect(() => {
-    if (!id) return;
-    espacesRepo.client(id).then(setClient).finally(() => setLoading(false));
-  }, [id]);
+  const focus = (champ: string) => {
+    const el = document.getElementById(`${champ}-${client.id}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus();
+  };
 
-  if (loading) return <div className="py-16 text-center text-sm text-muted-foreground">Chargement…</div>;
-  if (!client) {
-    return (
-      <div className="py-16 text-center text-sm text-muted-foreground">
-        Client introuvable. <Link to="/espace-clients" className="text-avisdoc-teal hover:underline">← Espaces clients</Link>
-      </div>
-    );
+  // ── Parcours : Logo → Domaine → Utilisateurs → Liens envoyés → Connexion ─────────
+  const etats = e.users.map(etatUtilisateur);
+  const connectes = etats.filter((x) => x === "connecte").length;
+  const invites = etats.filter((x) => x !== "attente").length;
+  const etapes: Etape[] = [
+    { nom: "Logo", fait: !!e.info?.logo_path, detail: e.info?.logo_path ? "enregistré" : "manquant" },
+    { nom: "Domaine", fait: e.domaines.length > 0, detail: e.domaines.length ? `@${e.domaines[0].domaine}${e.domaines.length > 1 ? ` +${e.domaines.length - 1}` : ""}` : "aucun" },
+    { nom: "Utilisateurs", fait: e.users.length > 0, detail: `${e.users.length} déclaré${e.users.length > 1 ? "s" : ""}` },
+    { nom: "Liens envoyés", fait: e.users.length > 0 && invites === e.users.length, detail: e.users.length ? `${invites}/${e.users.length}` : "" },
+    { nom: "Connexion", fait: connectes > 0, detail: connectes ? `${connectes} connecté${connectes > 1 ? "s" : ""}` : "jamais" },
+  ];
+  const etat: EtatEspace = connectes > 0 ? "actif" : invites > 0 ? "invite" : "a_configurer";
+
+  let prochaine: Prochaine | null = null;
+  if (!e.charge) prochaine = null;
+  else if (!e.info?.logo_path) {
+    prochaine = {
+      titre: "Ajouter le logo du client",
+      detail: "Il est apposé sur les documents de l'espace qui l'admettent.",
+      bouton: { label: "Téléverser le logo", onClick: () => logoRef.current?.click(), disabled: e.busy, icone: <Upload className="size-4" /> },
+    };
+  } else if (e.domaines.length === 0) {
+    prochaine = {
+      titre: "Déclarer le domaine e-mail du client",
+      detail: "Seules les adresses de ces domaines peuvent se connecter à l'espace.",
+      bouton: { label: "Ajouter un domaine", onClick: () => focus("nouveau-domaine") },
+    };
+  } else if (e.users.length === 0) {
+    prochaine = {
+      titre: "Déclarer les utilisateurs de l'espace",
+      detail: `Une adresse en @${e.domaines[0].domaine} par personne qui doit accéder à client.avisdoc.fr.`,
+      bouton: { label: "Déclarer un utilisateur", onClick: () => focus("nouvel-utilisateur") },
+    };
+  } else if (invites < e.users.length) {
+    const n = e.users.length - invites;
+    prochaine = {
+      titre: `Envoyer le lien de connexion à ${n} utilisateur${n > 1 ? "s" : ""}`,
+      detail: "Ils le reçoivent par e-mail et se connectent sans mot de passe.",
+      bouton: { label: "Envoyer les liens", onClick: () => void e.inviter(), disabled: e.busy, icone: <Send className="size-4" /> },
+    };
+  } else if (connectes === 0) {
+    prochaine = {
+      titre: "En attente de la première connexion",
+      detail: "Les liens ont été envoyés ; personne ne s'est encore connecté.",
+      bouton: { label: "Renvoyer les liens", onClick: () => void e.inviter(), disabled: e.busy, icone: <Send className="size-4" /> },
+    };
   }
+
+  const titre = edition === null ? (
+    <div className="flex items-center gap-1.5">
+      <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{client.company}</h1>
+      <button type="button" onClick={() => setEdition(client.company)} aria-label="Renommer l'espace" title="Renommer" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
+        <Pencil className="size-4" />
+      </button>
+    </div>
+  ) : (
+    <form onSubmit={(ev) => { ev.preventDefault(); void renommer(); }} className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor="nom-espace">Nom du client</label>
+      <input id="nom-espace" autoFocus value={edition} onChange={(ev) => setEdition(ev.target.value)} className={cn(CHAMP, "text-[15px]")} />
+      <button type="submit" className={BTN_PRINCIPAL}>Enregistrer</button>
+      <button type="button" onClick={() => setEdition(null)} className={BTN_SECONDAIRE}>Annuler</button>
+    </form>
+  );
 
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/espace-clients" className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
-        <ArrowLeft className="size-4" /> Espaces clients
-      </Link>
-      <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-        <div className="min-w-0">
-          {edition === null ? (
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{client.company}</h1>
-              <button type="button" onClick={() => setEdition(client.company)} aria-label="Renommer l'espace" title="Renommer" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
-                <Pencil className="size-4" />
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={(e) => { e.preventDefault(); void renommer(); }} className="flex flex-wrap items-center gap-2">
-              <label className="sr-only" htmlFor="nom-espace">Nom du client</label>
-              <input id="nom-espace" autoFocus value={edition} onChange={(e) => setEdition(e.target.value)} className="rounded-xl border border-border bg-card px-3 py-2 text-[15px] outline-none focus:border-avisdoc-teal" />
-              <button type="submit" className={BOUTON_PRINCIPAL}>Enregistrer</button>
-              <button type="button" onClick={() => setEdition(null)} className={BOUTON_SITE}>Annuler</button>
-            </form>
-          )}
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            Espace client sur client.avisdoc.fr{client.crm === "espace" ? "" : " · créé depuis une affaire du CRM"}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
-            <ExternalLink className="size-4" /> client.avisdoc.fr
+      <LienRetour to="/espace-clients">Espaces clients</LienRetour>
+
+      <EnTeteFiche
+        initiales={initialesDe(client.company)}
+        titre={titre}
+        badges={edition === null && <Badge className={ETAT[etat].cls}>{ETAT[etat].label}</Badge>}
+        sousTitre={[
+          "client.avisdoc.fr",
+          `${e.users.length} utilisateur${e.users.length > 1 ? "s" : ""}`,
+          client.crm === "espace" ? "" : "créé depuis une affaire du CRM",
+        ].filter(Boolean).join(" · ")}
+        actions={
+          <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BTN_SECONDAIRE}>
+            <ExternalLink className="size-3.5" /> client.avisdoc.fr
           </a>
-          {client.crm === "espace" && (
-            <button type="button" onClick={() => void supprimer()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-rose-200 px-4 text-[13px] font-semibold text-rose-700 transition-colors hover:border-rose-400">
-              <Trash2 className="size-4" /> Supprimer l'espace
-            </button>
-          )}
-        </div>
-      </Card>
-      <div className="flex flex-wrap items-start gap-5">
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <EspaceClientCard clientId={client.id} clientName={client.company} />
-        </div>
-        <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-5">
+        }
+        menu={[
+          { label: "Renommer", onClick: () => setEdition(client.company), icone: <Pencil className="size-3.5" /> },
+          ...(client.crm === "espace"
+            ? [{ label: "Supprimer l'espace", onClick: () => void supprimer(), danger: true, icone: <Trash2 className="size-3.5" /> }]
+            : []),
+        ]}
+      >
+        <Parcours label="Mise en place de l'espace" etapes={etapes} />
+      </EnTeteFiche>
+      <input ref={logoRef} type="file" accept="image/png,image/svg+xml" className="hidden"
+             onChange={(ev) => ev.target.files?.[0] && void e.onLogo(ev.target.files[0])} />
+
+      {prochaine && <ProchaineAction {...prochaine} />}
+      {(e.msg || e.err) && <EspaceMessages e={e} />}
+
+      <DeuxColonnes
+        principale={<>
+          <Section titre="Utilisateurs" action={<BoutonInviterTous e={e} className="h-8" />}>
+            <EspaceUtilisateurs e={e} />
+          </Section>
+          <Section titre={`Documents générés (${e.docs.length})`} action={<BoutonRegenerer e={e} />}>
+            <EspaceDocuments e={e} />
+          </Section>
           <RendezVousCard clientId={client.id} />
-        </div>
-      </div>
+        </>}
+        laterale={<>
+          <Section titre="Identité de l'espace">
+            <EspaceIdentite e={e} />
+          </Section>
+          <Section titre="Informations">
+            <ListeInfos>
+              <Info k="Étape CRM" v={e.info?.stage ?? client.stage} />
+              <Info k="Espace créé le" v={e.info?.espace_cree_le ? frDate(e.info.espace_cree_le.slice(0, 10)) : ""} />
+              <Info k="Origine" v={client.crm === "espace" ? "Créé depuis Espaces clients" : "Affaire du CRM"} />
+              <Info k="Domaines" v={e.domaines.map((d) => `@${d.domaine}`).join(", ")} />
+            </ListeInfos>
+          </Section>
+        </>}
+      />
     </div>
   );
 }

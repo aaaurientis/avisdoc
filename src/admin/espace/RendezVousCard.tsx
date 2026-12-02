@@ -3,13 +3,13 @@
 // Voir le remplissage + la liste des inscrits (nom/e-mail/téléphone/créneau).
 import { useEffect, useState, type ElementType } from "react";
 import { Card, SectionLabel } from "../components/ui";
+import { BTN_LIGNE, BTN_SOMBRE, CHAMP, Vide } from "../components/gabarit";
 import { rdvRepo, lienReservation, type Inscrit, type Journee } from "./rdvRepo";
 import { frDate } from "../lib/format";
 
-const inputCls =
-  "w-full rounded-xl border border-border bg-muted/50 px-3 py-2 text-[13px] outline-none transition-colors focus:border-avisdoc-teal";
-const btnPrimary = "rounded-xl bg-avisdoc-ink px-3.5 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-40";
-const btnGhost = "rounded-xl border border-border bg-card px-3 py-2 text-[13px] text-muted-foreground hover:border-avisdoc-ink";
+const inputCls = `${CHAMP} w-full`;
+const btnPrimary = BTN_SOMBRE;
+const btnGhost = BTN_LIGNE;
 
 const H = (t: string) => t.slice(0, 5); // "09:00:00" → "09:00"
 
@@ -69,15 +69,15 @@ export default function RendezVousCard({ clientId, bare = false }: { clientId: s
 
   const Wrap: ElementType = bare ? "div" : Card;
   return (
-    <Wrap className={bare ? "" : "p-[22px]"}>
+    <Wrap className={bare ? "" : "p-5"}>
       {!bare && <SectionLabel className="mb-3">Rendez-vous</SectionLabel>}
 
       {msg && <p className="mb-3 rounded-xl border border-avisdoc-teal/30 bg-avisdoc-teal/10 px-3.5 py-2 text-[13px]">{msg}</p>}
       {err && <p className="mb-3 rounded-xl border border-orange-400/40 bg-orange-50 px-3.5 py-2 text-[13px] text-orange-700">{err}</p>}
 
       {/* Créer une journée */}
-      <div className="mb-5 rounded-xl border border-border p-4">
-        <p className="mb-2 text-[13px] font-medium">Nouvelle journée de dépistage</p>
+      <div className="mb-5 rounded-xl border border-dashed border-border bg-muted/30 p-4">
+        <p className="mb-2 text-[13px] font-semibold text-avisdoc-ink">Nouvelle journée de dépistage</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-[12px] text-muted-foreground">Date
             <input type="date" className={`${inputCls} mt-1`} value={form.date}
@@ -130,7 +130,7 @@ export default function RendezVousCard({ clientId, bare = false }: { clientId: s
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-semibold text-avisdoc-ink">
                   {frDate(j.date)}{j.lieu ? ` · ${j.lieu}` : ""}
-                  {!j.actif && <span className="ml-2 text-[11px] text-orange-600">(fermée)</span>}
+                  {!j.actif && <span className="ml-2 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-bold text-orange-700">Fermée</span>}
                 </p>
                 <p className="text-[12px] text-muted-foreground">
                   {H(j.heure_debut)}–{H(j.heure_fin)} · créneaux de {j.duree_min} min ·{" "}
@@ -171,7 +171,7 @@ export default function RendezVousCard({ clientId, bare = false }: { clientId: s
           </div>
         ))}
         {journees.length === 0 && (
-          <p className="text-[13px] text-muted-foreground">Aucune journée programmée. Créez-en une ci-dessus.</p>
+          <Vide>Aucune journée programmée. Créez-en une ci-dessus.</Vide>
         )}
       </div>
     </Wrap>
