@@ -1,6 +1,6 @@
 # Espace requérant (requerant.avisdoc.fr) — centre de gestion des requérants
 
-Le portail requérant a trois onglets (une fois le dossier soumis) et un lien vers la
+Le portail requérant a quatre onglets (« Inscription » et « Supports » dès le départ, les autres une fois le dossier soumis) et un lien vers la
 plateforme de téléexpertise (`https://app.avisdoc.fr`, bouton « Téléexpertise », requérant actif).
 
 | Onglet | Contenu |
@@ -8,6 +8,7 @@ plateforme de téléexpertise (`https://app.avisdoc.fr`, bouton « Téléexperti
 | **Inscription** | 5 étapes : Dossier (un bloc par document : identité ; RCP avec assureur, police, date de fin ; URSSAF avec la date de l'attestation, valable 6 mois ; attestation annuelle Ordre, valable jusqu'au 31/12) → Formation → Quiz → Contrat → Actif |
 | **Mes journées** | Journées à venir (lieu, salle, contact, accès) ; journées passées : compte rendu + facture |
 | **Mes documents** | Validité RCP / URSSAF, dépôt d'une version à jour (expirée ou < 30 j), preuve Ordre |
+| **Supports** | Documents du Hub (Documents) cochés « Espace requérant », par catégorie, en téléchargement (lien signé 1 h). Migration `0101_doc_espace_requerant.sql`. |
 
 Côté Hub, la fiche du requérant montre la formation (vidéo vue, PDF ouverts), le quiz
 (score, tentatives) et les journées (compte rendu, facture téléchargeable, rappels envoyés).

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowDownWideNarrow, ArrowUp, ArrowUpDown, ArrowUpNarrowWide, ChevronDown, Download, Loader2, Search, Tag, Upload, X } from "lucide-react";
+import { AlertTriangle, ArrowDownWideNarrow, ArrowUp, ArrowUpDown, ArrowUpNarrowWide, ChevronDown, Download, GraduationCap, Loader2, Search, Tag, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import type { DocItem } from "../types";
 import { DOC_EXT, catPalette } from "../lib/ui-tokens";
@@ -57,7 +57,7 @@ interface Preview {
 export default function Documents() {
   const {
     docs, docTree, docTags, deleteDoc, importDoc, newDocVersion,
-    downloadDoc, documentUrl, setDocCategory, setDocTags,
+    downloadDoc, documentUrl, setDocCategory, setDocTags, setDocEspaceRequerant,
   } = useAdminData();
   const { user } = useAuth();
   // Mise à la charte d'un fichier (PowerPoint, Word, PDF) sans l'enregistrer : on dépose, on télécharge.
@@ -108,6 +108,7 @@ export default function Documents() {
   const urlCat = searchParams.get("cat"); // catégorie demandée via le menu latéral
   const prevUrlCat = useRef<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string[]>([]); // filtre par tags (OU)
+  const [seulRequerant, setSeulRequerant] = useState(false); // seulement les supports de l'espace requérant
   const [recherche, setRecherche] = useState("");
   const [tagsOuverts, setTagsOuverts] = useState(false);
   const tagsRef = useRef<HTMLDivElement>(null);
@@ -189,7 +190,7 @@ export default function Documents() {
     : tri.cle === "par" ? sansAccents(d.owner)
     : d.createdAt ? -Date.parse(d.createdAt) : (ordre.get(d.id) ?? 0);
   const rows = docs
-    .filter((d) => dansPortee(d) && avecTags(d))
+    .filter((d) => dansPortee(d) && avecTags(d) && (!seulRequerant || !!d.espaceRequerant))
     .sort((a, b) => {
       const x = cleDe(a), y = cleDe(b);
       const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr");
@@ -452,6 +453,18 @@ export default function Documents() {
               {t} <X className="size-3" />
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setSeulRequerant((v) => !v)}
+            aria-pressed={seulRequerant}
+            title="Afficher seulement les documents disponibles dans l'espace requérant (onglet Supports)"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
+              seulRequerant ? "bg-violet-600 text-white" : "bg-violet-50 text-violet-700 hover:bg-violet-100",
+            )}
+          >
+            <GraduationCap className="size-3" /> Espace requérant · {docs.filter((d) => d.espaceRequerant).length}
+          </button>
           {(tagFilter.length > 0 || recherche) && (
             <button
               type="button"
@@ -514,6 +527,23 @@ export default function Documents() {
                     </div>
                     {/* Tags du document */}
                     <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDocEspaceRequerant(d.id, !d.espaceRequerant)}
+                        aria-pressed={!!d.espaceRequerant}
+                        title={d.espaceRequerant
+                          ? "Disponible dans l'espace requérant (onglet Supports) : cliquer pour le retirer"
+                          : "Rendre disponible dans l'espace requérant (onglet Supports)"}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors",
+                          d.espaceRequerant
+                            ? "bg-violet-600 text-white hover:bg-violet-700"
+                            : "border border-dashed border-border text-muted-foreground hover:border-violet-400 hover:text-violet-700",
+                        )}
+                      >
+                        <GraduationCap className="size-2.5" />
+                        {d.espaceRequerant ? "Espace requérant" : "＋ espace requérant"}
+                      </button>
                       {d.tags.map((t) => (
                         <span
                           key={t}

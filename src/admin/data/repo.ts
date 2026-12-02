@@ -123,6 +123,8 @@ export interface AdminRepo {
   // Tags standardisés
   /** Remplace l'ensemble des tags d'un document. */
   setDocTags(id: string, tags: string[]): Promise<void>;
+  /** Rend un document disponible (ou non) dans l'espace requérant. */
+  setDocEspaceRequerant(id: string, on: boolean): Promise<void>;
   addTag(name: string): Promise<void>;
   removeTag(name: string): Promise<void>;
 }
@@ -193,6 +195,7 @@ export class MockRepo implements AdminRepo {
   async reorderCategories(): Promise<void> {}
   async reorderSubTypes(): Promise<void> {}
   async setDocTags(): Promise<void> {}
+  async setDocEspaceRequerant(): Promise<void> {}
   async addTag(): Promise<void> {}
   async removeTag(): Promise<void> {}
 }

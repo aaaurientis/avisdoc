@@ -149,6 +149,7 @@ interface DataValue {
 
   // Tags standardisés
   setDocTags: (id: string, tags: string[]) => void;
+  setDocEspaceRequerant: (id: string, on: boolean) => void;
   addTag: (name: string) => void;
   removeTag: (name: string) => void;
 }
@@ -702,6 +703,14 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     [persist, repo],
   );
 
+  const setDocEspaceRequerant: DataValue["setDocEspaceRequerant"] = useCallback(
+    (id, on) => {
+      setDocs((prev) => prev.map((d) => (d.id === id ? { ...d, espaceRequerant: on } : d)));
+      persist(() => repo.setDocEspaceRequerant(id, on));
+    },
+    [persist, repo],
+  );
+
   const addTag: DataValue["addTag"] = useCallback(
     (name) => {
       const n = name.trim();
@@ -1162,6 +1171,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       moveCategory,
       moveSubType,
       setDocTags,
+      setDocEspaceRequerant,
       addTag,
       removeTag,
     }),
@@ -1177,7 +1187,7 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
       addSuivi, toggleSuivi, removeSuivi, importDoc, newDocVersion, downloadDoc, documentUrl,
       setDocCategory, deleteDoc, addCategory, removeCategory, addSubType, removeSubType,
       renameCategory, renameSubType, moveCategory, moveSubType,
-      setDocTags, addTag, removeTag,
+      setDocTags, setDocEspaceRequerant, addTag, removeTag,
     ],
   );
 

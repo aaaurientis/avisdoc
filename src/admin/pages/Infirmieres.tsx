@@ -14,7 +14,6 @@ import RequerantsCarte from "./infirmieres/RequerantsCarte";
 import ActionModal, { type ActionMotif } from "./infirmieres/ActionModal";
 import { actionsPossibles } from "../req/types";
 
-const COLS = "minmax(160px,2fr) 115px 140px 150px max-content";
 
 type Vue = "toutes" | "a_traiter" | "echeances" | "suspendues";
 const VUES: { key: Vue; label: string }[] = [
@@ -179,48 +178,47 @@ export default function Infirmieres() {
         </Card>
       ) : (
       <Card className="overflow-x-auto">
-        <div style={{ minWidth: 960 }}>
-          <div
-            className="grid gap-2.5 border-b border-border/60 px-5 py-3 text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground"
-            style={{ gridTemplateColumns: COLS }}
-          >
-            <div>Requérant</div>
-            <div>RPPS</div>
-            <div>État</div>
-            <div>Prochaine échéance</div>
-            <div className="text-right">Actions</div>
-          </div>
+        <table className="w-full min-w-[900px] border-collapse">
+          <thead>
+            <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+              <th scope="col" className="px-5 py-3 font-bold">Requérant</th>
+              <th scope="col" className="w-[130px] px-2.5 py-3 font-bold">RPPS</th>
+              <th scope="col" className="w-[170px] px-2.5 py-3 font-bold">État</th>
+              <th scope="col" className="w-[180px] px-2.5 py-3 font-bold">Prochaine échéance</th>
+              <th scope="col" className="w-px px-5 py-3 text-right font-bold">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
 
           {rows.map((i) => {
             const j = joursAvant(i.prochaineEcheance);
             const possible = actionsPossibles(i.etat);
             const busy = occupe === i.id;
             return (
-              <div
-                key={i.id}
-                className="grid items-center gap-2.5 border-b border-border/60 px-5 py-3 last:border-b-0"
-                style={{ gridTemplateColumns: COLS }}
-              >
+              <tr key={i.id} className="border-b border-border/60 last:border-b-0">
+                <td className="max-w-0 px-5 py-3">
                 <Link
                   to={`/requerants/${i.id}`}
-                  className="min-w-0 truncate text-[13.5px] font-semibold text-avisdoc-ink hover:text-avisdoc-teal hover:underline"
+                  className="block truncate text-[13.5px] font-semibold text-avisdoc-ink hover:text-avisdoc-teal hover:underline"
                 >
                   {i.prenom} {i.nom}
                 </Link>
-                <div className="text-[12.5px] text-muted-foreground">{i.rpps || "—"}</div>
-                <div>
+                </td>
+                <td className="px-2.5 py-3 text-[12.5px] text-muted-foreground">{i.rpps || "—"}</td>
+                <td className="px-2.5 py-3">
                   <Badge className={ETAT_BADGE[i.etat]}>{ETAT_LABEL[i.etat]}</Badge>
-                </div>
-                <div
+                </td>
+                <td
                   className={cn(
-                    "text-[12.5px]",
+                    "px-2.5 py-3 text-[12.5px]",
                     j != null && j <= 30 ? "font-semibold text-avisdoc-coral" : "text-muted-foreground",
                   )}
                 >
                   {i.prochaineEcheance ? frDate(i.prochaineEcheance) : "—"}
                   {j != null && j <= 30 && j >= 0 && ` · J-${j}`}
                   {j != null && j < 0 && " · échue"}
-                </div>
+                </td>
+                <td className="px-5 py-3">
                 <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
                   {possible.renvoyer && (
                     <button type="button" disabled={busy} onClick={() => void renvoyer(i)} title="Renvoyer le lien de connexion par e-mail" className={cn(BTN, "bg-muted text-avisdoc-ink")}>
@@ -246,9 +244,12 @@ export default function Infirmieres() {
                     <Trash2 className="size-3.5" />
                   </button>
                 </div>
-              </div>
+                </td>
+              </tr>
             );
           })}
+          </tbody>
+        </table>
 
           {!loading && rows.length === 0 && (
             <div className="px-5 py-10 text-center text-sm text-muted-foreground">
@@ -258,7 +259,6 @@ export default function Infirmieres() {
           {loading && (
             <div className="px-5 py-10 text-center text-sm text-muted-foreground">Chargement…</div>
           )}
-        </div>
       </Card>
       )}
 

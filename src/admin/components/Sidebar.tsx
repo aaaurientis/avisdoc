@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useSearchParams } from "react-router-dom";
 import {
   BookUser,
+  Briefcase,
   Building2,
+  Globe,
   CalendarDays,
   ChevronDown,
   FileText,
@@ -155,6 +157,9 @@ const MENU: Entree[] = [
     { to: "/journees/calendrier", label: "Journées", icon: CalendarDays },
     { to: "/journees/carte", label: "Carte", icon: MapPinned },
     { to: "/journees/expertises", label: "Expertises", icon: ClipboardList },
+  ] },
+  { module: "clients", label: "Clients", icon: Briefcase, enfants: [
+    { to: "/espace-clients", label: "Espaces clients", icon: Globe },
   ] },
   { module: "finance", label: "Finance", icon: Wallet, enfants: [
     { to: "/clients", label: "Facturation", icon: Receipt },

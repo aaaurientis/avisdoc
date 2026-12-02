@@ -17,6 +17,7 @@ import { frDate } from "../lib/dates";
 import { finUrssaf, problemeDateUrssaf } from "../../../supabase/functions/_shared/urssaf";
 import Formation from "./Formation";
 import Quiz from "./Quiz";
+import Supports from "./Supports";
 import Journees from "./Journees";
 import Documents from "./Documents";
 import { nbDocumentsAActualiser } from "../lib/documents";
@@ -26,8 +27,8 @@ import { nbDocumentsAActualiser } from "../lib/documents";
 const ETAPES = ["Dossier", "Formation", "Quiz", "Contrat", "Actif"];
 const APP_TELEEXPERTISE = "https://app.avisdoc.fr";
 
-type Onglet = "inscription" | "journees" | "documents";
-const ONGLET_LABEL: Record<Onglet, string> = { inscription: "Inscription", journees: "Mes journées", documents: "Mes documents" };
+type Onglet = "inscription" | "journees" | "documents" | "supports";
+const ONGLET_LABEL: Record<Onglet, string> = { inscription: "Inscription", journees: "Mes journées", documents: "Mes documents", supports: "Supports" };
 
 /** Étapes faites : dossier validé, formation, quiz, contrat signé, inscription active. */
 function etapesFaites(i: ReqInscription): boolean[] {
@@ -153,7 +154,8 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
   const avecFormation = !terminal && !enConstitution;
   const etapes = etapesFaites(i);
   const courante = etapes.findIndex((f) => !f);
-  const ongletsVisibles: Onglet[] = enConstitution || terminal ? ["inscription"] : ["inscription", "journees", "documents"];
+  // Supports : dès l'inscription (sauf dossier clos), pour préparer les journées.
+  const ongletsVisibles: Onglet[] = terminal ? ["inscription"] : enConstitution ? ["inscription", "supports"] : ["inscription", "journees", "documents", "supports"];
   const ongletActif = ongletsVisibles.includes(onglet ?? "inscription")
     ? (onglet ?? (i.etat === "suspendue" ? "documents" : actif ? "journees" : "inscription"))
     : "inscription";
@@ -189,13 +191,13 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
           documents: { n: nbDocumentsAActualiser(pieces), titre: "document(s) à actualiser" },
         };
         return (
-        <div className="mt-5 flex gap-1 rounded-full border border-border bg-card p-1 text-[13px] font-semibold">
+        <div className="mt-5 flex gap-1 overflow-x-auto rounded-full border border-border bg-card p-1 text-[13px] font-semibold">
           {ongletsVisibles.map((o) => (
             <button
               key={o}
               type="button"
               onClick={() => setOnglet(o)}
-              className={cn("flex-1 rounded-full px-3 py-2 transition-colors", ongletActif === o ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink")}
+              className={cn("flex-1 whitespace-nowrap rounded-full px-3 py-2 transition-colors", ongletActif === o ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink")}
             >
               <span className="inline-flex items-center justify-center gap-1.5">
                 {ONGLET_LABEL[o]}
@@ -218,6 +220,8 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
       })()}
 
       {ongletActif === "journees" && <div className="mt-6"><Journees /></div>}
+
+      {ongletActif === "supports" && <div className="mt-6"><Supports /></div>}
 
       {ongletActif === "documents" && (
         <div className="mt-6">
@@ -257,7 +261,8 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
           {(terminal || i.etat === "suspendue") && (
             <div className={cn("mt-6 rounded-2xl p-4 text-[14px]", i.etat === "suspendue" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-800")}>
               {i.etat === "suspendue" ? "Inscription suspendue — mettez à jour la pièce concernée ci-dessous." : "Inscription clôturée."}
-              {i.motif && <div className="mt-1 text-[13px] opacity-80">Motif : {i.motif}</div>}
+              {/* Le motif d'un refus ou d'une clôture est interne à l'équipe : seul celui d'une suspension est montré. */}
+              {i.etat === "suspendue" && i.motif && <div className="mt-1 text-[13px] opacity-80">Motif : {i.motif}</div>}
             </div>
           )}
 
