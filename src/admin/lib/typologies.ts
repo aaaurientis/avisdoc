@@ -96,7 +96,7 @@ export function typologieDuClient(nomExtraction: string, affectations: Affectati
 /**
  * Journées historiques : le suivi tenu à la main note « Groupama » comme client et le payeur dans
  * une colonne à part (client_precision : Nièvre, Cher, Nexson…). La précision donne le nom du
- * client Qonto ; sans précision reconnue, le nom saisi reste tel quel (non rapproché, signalé).
+ * client Qonto ; sans précision reconnue, le client par défaut du nom (Groupama → Cher).
  */
 const PRECISIONS: { client: string; mots: string[]; qonto: string }[] = [
   { client: "groupama", mots: ["nievre", "58", "nevers"], qonto: "Groupama Rhône-Alpes-Auvergne" },
@@ -113,12 +113,17 @@ const RENOMMAGES: Record<string, string> = {
   vinci: "EUROVIA BRETAGNE",
 };
 
+/** « Groupama » sans précision reconnue : la fédération du Cher (validé le 2026-12-02). */
+const PAR_DEFAUT: Record<string, string> = {
+  groupama: "FED DEPART CAISSES LOCALES ASSUR DU CHER",
+};
+
 export function clientHistorique(client: string, precision: string | null | undefined): string {
   const c = normaliserNom(client);
   if (RENOMMAGES[c]) return RENOMMAGES[c];
   const mots = new Set(normaliserNom(precision ?? "").split(" ").filter(Boolean));
-  if (!mots.size) return client;
   const trouves = PRECISIONS.filter((p) => p.client === c && p.mots.some((m) => mots.has(m)));
-  // Deux payeurs possibles (ex. « Cher / Nièvre ») : on ne devine pas.
-  return trouves.length === 1 ? trouves[0].qonto : client;
+  if (trouves.length === 1) return trouves[0].qonto;
+  // Sans précision reconnue (ou deux payeurs possibles) : le client par défaut du nom, s'il y en a un.
+  return PAR_DEFAUT[c] ?? client;
 }

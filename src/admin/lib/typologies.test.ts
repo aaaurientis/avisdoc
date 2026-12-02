@@ -49,8 +49,9 @@ describe("typologies", () => {
     expect(clientHistorique("Groupama", "Nièvre")).toBe("Groupama Rhône-Alpes-Auvergne");
     expect(clientHistorique("GROUPAMA", "Cher")).toBe("FED DEPART CAISSES LOCALES ASSUR DU CHER");
     expect(clientHistorique("Groupama", "Nexson")).toBe("NEXSON GROUP - INDUSTRY");
-    expect(clientHistorique("Groupama", "")).toBe("Groupama");
-    expect(clientHistorique("Groupama", "Cher / Nièvre")).toBe("Groupama");
+    expect(clientHistorique("Groupama", "")).toBe("FED DEPART CAISSES LOCALES ASSUR DU CHER");
+    expect(clientHistorique("GROUPAMA", null)).toBe("FED DEPART CAISSES LOCALES ASSUR DU CHER");
+    expect(clientHistorique("Groupama", "Cher / Nièvre")).toBe("FED DEPART CAISSES LOCALES ASSUR DU CHER");
     expect(clientHistorique("ZENITH", "Cher")).toBe("ZENITH");
     expect(clientHistorique("IPSEN", null)).toBe("IPSEN Paris");
     expect(clientHistorique("Extreme", "")).toBe("EXTREME AGENCY");
