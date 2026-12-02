@@ -25,16 +25,22 @@ import {
   type Part,
   type PeriodeExpertises,
 } from "../../lib/expertises";
+import { dansLaPlage, type Plage } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { AxeMois, Choix, boutonCls, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro from "../../components/NomPro";
 import { pourResultats, requisMasque } from "../../lib/masquage";
 
-const PERIODES: { cle: PeriodeExpertises; label: string }[] = [
+/** Les raccourcis de période, ou deux dates (« Dates… »), comme dans la Vue globale des journées. */
+type ChoixExpertises = PeriodeExpertises | "dates";
+const SANS_BORNE: Plage = { debut: null, fin: null };
+
+const PERIODES: { cle: ChoixExpertises; label: string }[] = [
   { cle: "12m", label: "12 mois" },
   { cle: "24m", label: "24 mois" },
   { cle: "annee", label: "Cette année" },
   { cle: "tout", label: "Tout" },
+  { cle: "dates", label: "Dates…" },
 ];
 type Origine = "toutes" | "journee" | "hors";
 const ORIGINES: { cle: Origine; label: string }[] = [
@@ -49,7 +55,8 @@ const mois = (cle: string) => capitale(new Date(`${cle}-15T12:00:00`).toLocaleDa
 export default function Expertises() {
   const { user } = useAuth();
   const { statut, source, expertises, colonnesManquantes, fichiers, info } = useExpertisesStats();
-  const [periode, setPeriode] = useState<PeriodeExpertises>("12m");
+  const [periode, setPeriode] = useState<ChoixExpertises>("12m");
+  const [dates, setDates] = useState<Plage>(SANS_BORNE);
   const [origine, setOrigine] = useState<Origine>("toutes");
   const [requis, setRequis] = useState("");
   const [profession, setProfession] = useState("");
@@ -59,13 +66,13 @@ export default function Expertises() {
   const professions = useMemo(() => resumer(expertises).professions.map((p) => p.cle), [expertises]);
   const liste = useMemo(
     () =>
-      dansLaPeriode(expertises, periode).filter(
+      (periode === "dates" ? dansLaPlage(expertises, dates, (e) => e.envoi) : dansLaPeriode(expertises, periode)).filter(
         (e) =>
           (origine === "toutes" || (origine === "journee") === enJournee(e)) &&
           (!requis || (e.requis || "(non renseigné)") === requis) &&
           (!profession || (e.profession || "(non renseigné)") === profession),
       ),
-    [expertises, periode, origine, requis, profession],
+    [expertises, periode, dates, origine, requis, profession],
   );
   const r = useMemo(() => resumer(liste), [liste]);
   // Résultats : sans les requis masqués (Admin › Réglages › Statistiques) ; volumes : tout.
@@ -142,6 +149,19 @@ export default function Expertises() {
             <Choix valeur={requis} changer={setRequis} options={lesRequis} tous="Tous les requis" />
             <Choix valeur={profession} changer={setProfession} options={professions} tous="Toutes professions" />
           </div>
+          {periode === "dates" && (
+            <div className="-mt-2 mb-5 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+              <label className="inline-flex items-center gap-2">
+                Du
+                <input type="date" value={dates.debut ?? ""} onChange={(e) => setDates((d) => ({ ...d, debut: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
+              </label>
+              <label className="inline-flex items-center gap-2">
+                au
+                <input type="date" value={dates.fin ?? ""} onChange={(e) => setDates((d) => ({ ...d, fin: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
+              </label>
+              <span>Date d'envoi de l'avis, bornes incluses.</span>
+            </div>
+          )}
 
           <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Kpi label="Avis rendus" valeur={nombre(r.total)} pied={`${nombre(r.requerants)} requérants · ${r.requis.length} requis`} />
