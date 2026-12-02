@@ -1,5 +1,5 @@
 // Menu Clients › Espaces clients : les espaces client.avisdoc.fr de chaque client
-// (utilisateurs, connexions, documents, journées), et la fiche de gestion d'un espace.
+// (utilisateurs, connexions, documents), et la fiche de gestion d'un espace.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, ExternalLink, Pencil, Plus, Search, Send, Trash2, Upload } from "lucide-react";
@@ -14,12 +14,10 @@ import {
   etatUtilisateur, useEspaceClient,
 } from "../espace/EspaceClientCard";
 import {
-  BarreListe, BTN_PRINCIPAL, BTN_SECONDAIRE, CHAMP, Erreur, EtatListe, LISTE_TABLE, LISTE_TD, LISTE_TH, LISTE_TR, LISTE_TR_TETE, Recherche, Vues, Chargement, DeuxColonnes, EnTeteFiche, Info, LienRetour, ListeInfos,
+  BarreListe, BTN_DANGER, BTN_PRINCIPAL, BTN_SECONDAIRE, CHAMP, Erreur, EtatListe, LISTE_TABLE, LISTE_TD, LISTE_TH, LISTE_TR, LISTE_TR_TETE, Recherche, Vues, Chargement, DeuxColonnes, EnTeteFiche, Info, LienRetour, ListeInfos,
   Parcours, ProchaineAction, Section, initialesDe, type Etape, type Prochaine,
 } from "../components/gabarit";
-import RendezVousCard from "../espace/RendezVousCard";
-import { CLIENT_APP_URL } from "../espace/rdvRepo";
-import { espacesRepo, type ClientExistant, type EspaceResume, type EtatEspace } from "../espace/espacesRepo";
+import { CLIENT_APP_URL, espacesRepo, type ClientExistant, type EspaceResume, type EtatEspace } from "../espace/espacesRepo";
 
 const ETAT: Record<EtatEspace, { label: string; cls: string }> = {
   actif: { label: "Actif", cls: "bg-emerald-100 text-emerald-700" },
@@ -34,6 +32,10 @@ const VUES: { key: Vue; label: string }[] = [
   { key: "invite", label: "Jamais connectés" },
   { key: "a_configurer", label: "À configurer" },
 ];
+
+/** Message lisible d'une erreur (les erreurs Supabase ne sont pas des Error). */
+const messageDe = (e: unknown, defaut: string) =>
+  (e as { message?: string } | null)?.message || defaut;
 
 const BOUTON_PRINCIPAL =
   "inline-flex h-10 items-center gap-1.5 rounded-full bg-avisdoc-teal px-4 text-[13px] font-bold text-white transition-[filter] hover:brightness-95 disabled:opacity-50";
@@ -59,7 +61,7 @@ export default function EspacesClients() {
     if (!existants) {
       espacesRepo.clientsExistants()
         .then(setExistants)
-        .catch((e) => { setExistants([]); toast.error(e instanceof Error ? e.message : "Liste des clients indisponible."); });
+        .catch((e) => { setExistants([]); toast.error(messageDe(e, "Liste des clients indisponible.")); });
     }
   };
   // Un client Qonto a déjà un espace si un espace lui est rattaché, ou porte son nom.
@@ -76,18 +78,40 @@ export default function EspacesClients() {
       toast.success("Espace créé : ajoutez le logo, le domaine et les utilisateurs.");
       navigate(`/espace-clients/${id}`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Création impossible.");
+      toast.error(messageDe(e, "Création impossible."));
     } finally {
       setBusy(false);
     }
   };
 
-  useEffect(() => {
+  const charger = () =>
     espacesRepo.liste()
       .then(setItems)
-      .catch((e) => setErreur(e instanceof Error ? e.message : "Lecture impossible."))
+      .catch((e) => setErreur(messageDe(e, "Lecture impossible.")))
       .finally(() => setLoading(false));
-  }, []);
+  useEffect(() => { void charger(); }, []);
+
+  const anciens = items.filter((i) => !i.independant);
+  const retirerAnciens = async () => {
+    const ok = await confirmer({
+      titre: `Supprimer ${anciens.length} ancien${anciens.length > 1 ? "s" : ""} espace${anciens.length > 1 ? "s" : ""} venu${anciens.length > 1 ? "s" : ""} du CRM ?`,
+      message: `${anciens.map((a) => a.company || "Sans nom").join(", ")}. Les utilisateurs perdent leur accès à client.avisdoc.fr ; domaines, logo et documents générés sont effacés. Les affaires restent dans le CRM.`,
+      action: "Supprimer",
+      definitif: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      for (const a of anciens) await espacesRepo.retirer(a.id);
+      toast.success("Anciens espaces supprimés.");
+      await charger();
+    } catch (e) {
+      toast.error(messageDe(e, "Suppression impossible."));
+      await charger();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const compte = (v: Vue) => (v === "tous" ? items.length : items.filter((i) => i.etat === v).length);
   const rows = useMemo(() => {
@@ -104,6 +128,11 @@ export default function EspacesClients() {
         subtitle={`${items.length} client${items.length > 1 ? "s" : ""} · ${compte("actif")} espace${compte("actif") > 1 ? "s" : ""} actif${compte("actif") > 1 ? "s" : ""} sur client.avisdoc.fr`}
         action={
           <div className="flex flex-wrap gap-2">
+            {anciens.length > 0 && (
+              <button type="button" disabled={busy} onClick={() => void retirerAnciens()} className={BTN_DANGER}>
+                <Trash2 className="size-4" /> Supprimer les anciens espaces CRM ({anciens.length})
+              </button>
+            )}
             <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
               <ExternalLink className="size-4" /> Ouvrir client.avisdoc.fr
             </a>
@@ -122,7 +151,7 @@ export default function EspacesClients() {
       {erreur && <Erreur className="mb-4">{erreur}</Erreur>}
 
       <Card className="overflow-x-auto">
-        <table className={cn(LISTE_TABLE, "min-w-[860px] text-[13px]")}>
+        <table className={cn(LISTE_TABLE, "min-w-[760px] text-[13px]")}>
           <thead>
             <tr className={LISTE_TR_TETE}>
               <th scope="col" className={cn(LISTE_TH, "w-[26%]")}>Client</th>
@@ -130,7 +159,6 @@ export default function EspacesClients() {
               <th scope="col" className={LISTE_TH}>Utilisateurs</th>
               <th scope="col" className={LISTE_TH}>Domaines</th>
               <th scope="col" className={LISTE_TH}>Documents</th>
-              <th scope="col" className={LISTE_TH}>Prochaine journée</th>
             </tr>
           </thead>
           <tbody>
@@ -160,9 +188,6 @@ export default function EspacesClients() {
                 </td>
                 <td className={cn(LISTE_TD, "text-muted-foreground")}>{c.domaines.join(", ") || "—"}</td>
                 <td className={cn(LISTE_TD, "text-muted-foreground")}>{c.documents || "—"}</td>
-                <td className={cn(LISTE_TD, "text-muted-foreground")}>
-                  {c.prochaineJournee ? `${frDate(c.prochaineJournee.date)}${c.prochaineJournee.lieu ? ` · ${c.prochaineJournee.lieu}` : ""}` : "—"}
-                </td>
               </tr>
             ))}
           </tbody>
@@ -253,7 +278,7 @@ export default function EspacesClients() {
   );
 }
 
-/** Fiche de gestion d'un espace client : logo, domaines, utilisateurs, documents, rendez-vous. */
+/** Fiche de gestion d'un espace client : logo, domaines, utilisateurs, documents. */
 export function EspaceClientFiche() {
   const { id } = useParams<{ id: string }>();
   const [client, setClient] = useState<{ id: string; company: string; stage: string; crm: string } | null>(null);
@@ -291,14 +316,14 @@ function FicheEspace({ client, onRenomme }: {
       onRenomme(edition.trim());
       setEdition(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Renommage impossible.");
+      toast.error(messageDe(err, "Renommage impossible."));
     }
   };
 
   const supprimer = async () => {
     const ok = await confirmer({
       titre: `Supprimer l'espace de ${client.company} ?`,
-      message: "Les utilisateurs perdent leur accès à client.avisdoc.fr ; le logo, les documents générés et les rendez-vous sont effacés. C'est définitif.",
+      message: "Les utilisateurs perdent leur accès à client.avisdoc.fr ; le logo et les documents générés sont effacés. C'est définitif.",
       action: "Supprimer l'espace",
       definitif: true,
     });
@@ -308,7 +333,24 @@ function FicheEspace({ client, onRenomme }: {
       toast.success("Espace supprimé.");
       navigate("/espace-clients");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Suppression impossible.");
+      toast.error(messageDe(err, "Suppression impossible."));
+    }
+  };
+
+  const retirer = async () => {
+    const ok = await confirmer({
+      titre: `Supprimer l'espace de ${client.company} ?`,
+      message: "Les utilisateurs perdent leur accès à client.avisdoc.fr ; domaines, logo et documents générés sont effacés. L'affaire reste dans le CRM.",
+      action: "Supprimer l'espace",
+      definitif: true,
+    });
+    if (!ok) return;
+    try {
+      await espacesRepo.retirer(client.id);
+      toast.success("Espace supprimé.");
+      navigate("/espace-clients");
+    } catch (err) {
+      toast.error(messageDe(err, "Suppression impossible."));
     }
   };
 
@@ -402,9 +444,7 @@ function FicheEspace({ client, onRenomme }: {
         }
         menu={[
           { label: "Renommer", onClick: () => setEdition(client.company), icone: <Pencil className="size-3.5" /> },
-          ...(client.crm === "espace"
-            ? [{ label: "Supprimer l'espace", onClick: () => void supprimer(), danger: true, icone: <Trash2 className="size-3.5" /> }]
-            : []),
+          { label: "Supprimer l'espace", onClick: () => void (client.crm === "espace" ? supprimer() : retirer()), danger: true, icone: <Trash2 className="size-3.5" /> },
         ]}
       >
         <Parcours label="Mise en place de l'espace" etapes={etapes} />
@@ -423,7 +463,6 @@ function FicheEspace({ client, onRenomme }: {
           <Section titre={`Documents générés (${e.docs.length})`} action={<BoutonRegenerer e={e} />}>
             <EspaceDocuments e={e} />
           </Section>
-          <RendezVousCard clientId={client.id} />
         </>}
         laterale={<>
           <Section titre="Identité de l'espace">

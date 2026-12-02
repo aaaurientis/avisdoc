@@ -51,6 +51,15 @@ export function useEspaceClient(clientId: string) {
 
   const signe = info?.stage === "Signé";
 
+  // Aperçu du logo ; l'empreinte change à chaque remplacement → nouveau lien.
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!info?.logo_path) { setLogoUrl(null); return; }
+    let actif = true;
+    void espaceRepo.logoUrl(info.logo_path).then((u) => { if (actif) setLogoUrl(u); });
+    return () => { actif = false; };
+  }, [info?.logo_path, info?.logo_sha256]);
+
   async function agir(fn: () => Promise<void>, ok?: string) {
     setBusy(true); setErr(null); setMsg(null);
     try { await fn(); if (ok) setMsg(ok); await recharger(); }
@@ -59,7 +68,7 @@ export function useEspaceClient(clientId: string) {
   }
 
   return {
-    clientId, info, domaines, users, docs, jobs, charge, msg, err, busy, signe,
+    clientId, info, logoUrl, domaines, users, docs, jobs, charge, msg, err, busy, signe,
     setErr, agir, recharger,
     async onLogo(f: File) {
       // Contrôles côté admin (le service revalide) : format + poids raisonnable.
@@ -172,6 +181,11 @@ export function EspaceIdentite({ e }: { e: EspaceClient }) {
     <div className="flex flex-col gap-5">
       <div>
         <SousTitre>Logo</SousTitre>
+        {e.logoUrl && (
+          <div className="mb-3 inline-flex rounded-2xl border border-border bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] p-4">
+            <img src={e.logoUrl} alt="Logo du client" className="h-16 max-w-[260px] object-contain" />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={BTN_SECONDAIRE} disabled={e.busy} onClick={() => fileRef.current?.click()}>
             <Upload className="size-3.5" /> {e.info?.logo_path ? "Remplacer le logo" : "Téléverser un logo"}
@@ -280,9 +294,7 @@ export default function EspaceClientCard({
     <Wrap className={cn("flex flex-col gap-5", !bare && "p-5")}>
       <div className="flex items-center justify-between gap-2">
         {!bare && <SectionLabel>Espace client</SectionLabel>}
-        <Badge className={e.signe ? TEINTE.ok : TEINTE.neutre}>
-          {e.signe ? "Signé — espace actif" : "S'active au passage à « Signé »"}
-        </Badge>
+        {!e.signe && <Badge className={TEINTE.neutre}>S'active au passage à « Signé »</Badge>}
       </div>
       <EspaceMessages e={e} />
       <EspaceIdentite e={e} />

@@ -2,17 +2,18 @@
 // Reprend exactement le design du back-office (Sidebar admin) : mêmes tokens,
 // même logo, mêmes états actifs. La nav et le pied diffèrent (contexte client).
 import { NavLink } from "react-router-dom";
-import { CalendarClock, FileText, Mail, Power } from "lucide-react";
-import type { ReactNode } from "react";
+import { CalendarDays, FileText, Mail, Power } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import AvisdocLogo from "@/components/AvisdocLogo";
 import { cn } from "@/lib/utils";
 import { Avatar } from "../../admin/components/ui";
 import { supabase } from "../lib/supabase";
+import { journeesRepo } from "../lib/journees";
 
 const NAV = [
   { to: "/", label: "Documents", icon: FileText, end: true },
+  { to: "/journees", label: "Journées", icon: CalendarDays, end: false },
   { to: "/emails", label: "E-mails", icon: Mail, end: false },
-  { to: "/rendez-vous", label: "Rendez-vous", icon: CalendarClock, end: false },
 ];
 
 function initialesDe(nom: string, email: string): string {
@@ -30,6 +31,11 @@ export default function ClientShell({
   clientNom: string;
   children: ReactNode;
 }) {
+  const [logo, setLogo] = useState<string | null>(null);
+  useEffect(() => {
+    journeesRepo.logo().then(setLogo).catch(() => setLogo(null));
+  }, []);
+
   return (
     <div className="hub-shell flex min-h-screen bg-background">
       <aside className="hub-sidebar sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-border bg-card px-4 py-6">
@@ -38,6 +44,11 @@ export default function ClientShell({
           <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             Espace client
           </div>
+          {logo && (
+            <div className="mt-3 flex h-20 items-center justify-center rounded-2xl border border-border bg-white p-3">
+              <img src={logo} alt={`Logo ${clientNom}`} className="max-h-full max-w-full object-contain" />
+            </div>
+          )}
         </div>
 
         <nav className="flex flex-col gap-1">
