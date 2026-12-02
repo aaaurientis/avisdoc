@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Ban, CheckCircle2, Download, ExternalLink, FileSignature, Mail, MoreHorizontal, RotateCcw, Trash2, Upload, XCircle } from "lucide-react";
+import { Ban, CheckCircle2, Download, ExternalLink, FileSignature, Mail, RotateCcw, Trash2, Upload, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ReqDossier, ReqInscription, ReqPiece } from "../../req/types";
 import {
@@ -13,7 +13,12 @@ import {
 } from "../../req/types";
 import { reqRepo } from "../../req/reqRepo";
 import { frDate } from "../../lib/format";
-import { Badge, Card, Modal, SectionLabel } from "../../components/ui";
+import { Badge, Modal } from "../../components/ui";
+import {
+  BTN_AJOUT, BTN_LIGNE, BTN_SECONDAIRE, Chargement, DeuxColonnes, EnTeteFiche, Historique, Indicateur, Indicateurs, Info,
+  LienRetour, ListeBordee, ListeInfos, Parcours, ProchaineAction, Section, TableauBorde, TD, TEINTE, TH, TR, TR_TETE, Compteur, Vide,
+  quandCourt, type Prochaine,
+} from "../../components/gabarit";
 import { confirmer } from "../../components/Confirmation";
 import { FORMATION, formationEnLigne } from "../../../../supabase/functions/_shared/formation-contenu";
 import { DEROULEMENT_LABEL } from "../../../../supabase/functions/_shared/compte-rendu";
@@ -301,32 +306,6 @@ function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: 
   );
 }
 
-/** Ligne d'une liste de définitions (fiche) ; « — » si vide. */
-function Info({ k, v }: { k: string; v?: ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{k}</dt>
-      <dd className="m-0 min-w-0 break-words font-medium text-avisdoc-ink">{v || "—"}</dd>
-    </>
-  );
-}
-
-/** Indicateur chiffré avec barre de progression (formation, quiz). */
-function Indicateur({ titre, valeur, progression, detail, alerte = false }: {
-  titre: string; valeur: string; progression: number; detail: string; alerte?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-      <span className="text-[12px] font-semibold text-muted-foreground">{titre}</span>
-      <span className="text-[20px] font-bold text-avisdoc-ink">{valeur}</span>
-      <div className="h-1.5 overflow-hidden rounded-full bg-border">
-        <div className={cn("h-full rounded-full", alerte ? "bg-avisdoc-coral" : "bg-avisdoc-teal")} style={{ width: `${Math.min(100, progression)}%` }} />
-      </div>
-      <span className="text-[12px] text-muted-foreground">{detail}</span>
-    </div>
-  );
-}
-
 /** Libellés lisibles des évènements de l'historique. */
 const ACTION_HISTORIQUE: Record<string, string> = {
   invitation: "Invitation envoyée",
@@ -361,8 +340,6 @@ export default function Fiche() {
   const [controle, setControle] = useState<ReqPiece | null>(null);
   const [action, setAction] = useState<ActionMotif | null>(null);
   const [envoiContrat, setEnvoiContrat] = useState(false);
-  const [histOuvert, setHistOuvert] = useState(false);
-  const [menuOuvert, setMenuOuvert] = useState(false);
   const [ajoutOuvert, setAjoutOuvert] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const navigate = useNavigate();
@@ -510,7 +487,7 @@ export default function Fiche() {
     }
   };
 
-  if (loading) return <div className="py-16 text-center text-sm text-muted-foreground">Chargement…</div>;
+  if (loading) return <Chargement />;
   if (!dossier) {
     return (
       <div className="py-16 text-center text-sm text-muted-foreground">
@@ -556,7 +533,6 @@ export default function Fiche() {
     },
     { nom: "Actif", fait: i.etat === "active", detail: i.etat === "active" ? "oui" : i.etat === "suspendue" ? "suspendu" : "" },
   ];
-  const enCours = etapes.findIndex((e) => !e.fait);
 
   // ── Prochaine action ────────────────────────────────────────────────────────────
   const aControler = pieces.filter((p) => p.etat === "deposee");
@@ -565,7 +541,7 @@ export default function Fiche() {
   const expirantes = (["rcp", "urssaf", "ordre"] as const)
     .map((t) => latestOf(t))
     .filter((p): p is ReqPiece => !!p && p.etat === "validee" && !!p.dateFin && p.dateFin <= dans30j);
-  let prochaine: { titre: string; detail?: string; bouton?: { label: string; onClick: () => void; disabled?: boolean } } | null = null;
+  let prochaine: Prochaine | null = null;
   if (terminal) prochaine = null;
   else if (aControler.length) {
     prochaine = {
@@ -577,13 +553,13 @@ export default function Fiche() {
     prochaine = {
       titre: "Dossier complet : envoyer le contrat à la signature",
       detail: "Le requérant le reçoit par e-mail (Yousign).",
-      bouton: { label: envoiContrat ? "Envoi…" : "Envoyer le contrat", onClick: () => void envoyerContrat(), disabled: envoiContrat },
+      bouton: { label: envoiContrat ? "Envoi…" : "Envoyer le contrat", onClick: () => void envoyerContrat(), disabled: envoiContrat, icone: <FileSignature className="size-4" /> },
     };
   } else if (i.etat === "suspendue") {
     prochaine = {
       titre: "Inscription suspendue",
       detail: i.motif ?? undefined,
-      bouton: { label: "Réactiver", onClick: () => void reactiver() },
+      bouton: { label: "Réactiver", onClick: () => void reactiver(), icone: <CheckCircle2 className="size-4" /> },
     };
   } else if (i.etat === "invitee" || i.etat === "a_completer") {
     prochaine = {
@@ -621,14 +597,14 @@ export default function Fiche() {
     return [p.anneeInscription && `année ${p.anneeInscription}`, p.dateFin && `jusqu'au ${frDate(p.dateFin)}`].filter(Boolean).join(" · ");
   };
   const badgePiece = (e: ReqPiece["etat"]) =>
-    e === "validee" ? "bg-emerald-100 text-emerald-700"
-      : e === "refusee" ? "bg-rose-100 text-rose-700"
-        : e === "expiree" ? "bg-orange-100 text-orange-700"
-          : e === "deposee" ? "bg-amber-100 text-amber-800"
-            : "bg-slate-100 text-slate-600";
+    e === "validee" ? TEINTE.ok
+      : e === "refusee" ? TEINTE.erreur
+        : e === "expiree" ? TEINTE.alerte
+          : e === "deposee" ? TEINTE.attente
+            : TEINTE.neutre;
   const LignePiece = ({ p, ancienne = false }: { p: ReqPiece; ancienne?: boolean }) => (
     <div className={cn(
-      "grid grid-cols-1 items-center gap-x-3 gap-y-1 border-b border-border/60 px-4 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_auto_auto]",
+      "grid grid-cols-1 items-center gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_auto_auto]",
       p.etat === "deposee" && !ancienne && "bg-amber-50/50",
     )}>
       <div className="min-w-0">
@@ -644,7 +620,7 @@ export default function Fiche() {
       <Badge className={cn("justify-self-start", badgePiece(p.etat))}>{p.etat === "deposee" ? "À contrôler" : PIECE_ETAT_LABEL[p.etat]}</Badge>
       <div className="flex gap-1.5 sm:justify-end">
         {p.storagePath && (
-          <button type="button" onClick={() => void consulter(p)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1.5 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+          <button type="button" onClick={() => void consulter(p)} className={BTN_LIGNE}>
             <ExternalLink className="size-3" /> Consulter
           </button>
         )}
@@ -658,164 +634,106 @@ export default function Fiche() {
   );
 
   // ── Historique ──────────────────────────────────────────────────────────────────
-  const histVisible = histOuvert ? historique : historique.slice(0, 4);
+  const evenements = historique.map((h) => {
+    const d = (h.detail ?? {}) as Record<string, unknown>;
+    return {
+      id: h.id,
+      titre: ACTION_HISTORIQUE[h.action] ?? h.action,
+      quand: `${quandCourt(h.at)}${h.acteur ? ` · ${h.acteur}` : ""}`,
+      detail: (d.erreur ?? d.manquants ?? d.motif) as string | undefined,
+      alerte: h.action === "contrat_echec" || h.action === "contrat_bloque" || h.action === "lien_echec",
+    };
+  });
   const initiales = `${(i.prenom || "?")[0] ?? ""}${(i.nom || "")[0] ?? ""}`.toUpperCase();
-  const btnSecondaire = "inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[12.5px] font-semibold text-avisdoc-ink transition-colors hover:bg-muted disabled:opacity-50";
+  const menu = [
+    ...(possible.resilier ? [{ label: "Résilier", onClick: () => setAction("resilier") }] : []),
+    { label: "Supprimer le profil", onClick: () => void supprimer(), danger: true, disabled: occupe, icone: <Trash2 className="size-3.5" /> },
+  ];
 
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/requerants" className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
-        <ArrowLeft className="size-4" /> Requérants
-      </Link>
+      <LienRetour to="/requerants">Requérants</LienRetour>
 
-      {/* En-tête : identité, état, actions, parcours */}
-      <Card className="flex flex-col gap-5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-4">
-            <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-avisdoc-teal-soft text-[18px] font-bold text-avisdoc-sage">
-              {initiales}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{i.prenom} {i.nom}</h1>
-                <Badge className={ETAT_BADGE[i.etat]}>{ETAT_LABEL[i.etat]}</Badge>
-                {eligible && <Badge className="bg-emerald-100 text-emerald-700">Éligible à l'affectation</Badge>}
-              </div>
-              <div className="mt-1 text-[13px] text-muted-foreground">
-                {[i.profession, i.rpps && `RPPS ${i.rpps}`, i.ville, i.createdAt && `inscrit(e) le ${frDate(i.createdAt.slice(0, 10))}`].filter(Boolean).join(" · ")}
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {terminal && (
-              <button type="button" onClick={() => void reinitialiser()} className={btnSecondaire}>
-                <RotateCcw className="size-3.5" /> Réinitialiser
-              </button>
-            )}
-            {possible.renvoyer && (
-              <button type="button" onClick={() => void renvoyer()} disabled={occupe} title="Renvoyer le lien de connexion par e-mail" className={btnSecondaire}>
-                <Mail className="size-3.5" /> Renvoyer le lien
-              </button>
-            )}
-            {possible.suspendre && (
-              <button type="button" onClick={() => setAction("suspendre")} className={btnSecondaire}>
-                <Ban className="size-3.5" /> Suspendre
-              </button>
-            )}
-            {possible.refuser && (
-              <button type="button" onClick={() => setAction("refuser")} className={btnSecondaire}>
-                <XCircle className="size-3.5" /> Refuser
-              </button>
-            )}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuOuvert((o) => !o)}
-                aria-expanded={menuOuvert}
-                aria-label="Plus d'actions"
-                className={cn(btnSecondaire, "w-9 justify-center px-0")}
-              >
-                <MoreHorizontal className="size-4" />
-              </button>
-              {menuOuvert && (
-                <>
-                  <button type="button" aria-label="Fermer le menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuOuvert(false)} />
-                  <div className="absolute right-0 z-20 mt-1.5 flex w-52 flex-col overflow-hidden rounded-xl border border-border bg-card py-1 shadow-soft">
-                    {possible.resilier && (
-                      <button type="button" onClick={() => { setMenuOuvert(false); setAction("resilier"); }} className="px-4 py-2.5 text-left text-[13px] text-avisdoc-ink hover:bg-muted">
-                        Résilier
-                      </button>
-                    )}
-                    <button type="button" onClick={() => { setMenuOuvert(false); void supprimer(); }} disabled={occupe} className="inline-flex items-center gap-2 px-4 py-2.5 text-left text-[13px] text-avisdoc-coral hover:bg-muted disabled:opacity-50">
-                      <Trash2 className="size-3.5" /> Supprimer le profil
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <ol aria-label="Parcours du requérant" className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-5">
-          {etapes.map((e, k) => (
-            <li key={e.nom} className="flex flex-col gap-2">
-              <div className={cn("h-1.5 rounded-full", e.fait ? "bg-avisdoc-teal" : k === enCours && !terminal ? "bg-avisdoc-coral" : "bg-border")} />
-              <div className={cn("text-[12.5px] font-semibold", e.fait || k === enCours ? "text-avisdoc-ink" : "text-muted-foreground")}>
-                {e.nom}
-                {e.detail && <span className="font-normal text-muted-foreground"> · {e.detail}</span>}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </Card>
-
-      {/* Prochaine action */}
-      {prochaine && (
-        <section aria-labelledby="prochaine-action" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-avisdoc-ink px-5 py-4 text-white sm:px-6">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">Prochaine action</div>
-            <h2 id="prochaine-action" className="mt-0.5 text-[16.5px] font-semibold">{prochaine.titre}</h2>
-            {prochaine.detail && <p className="mt-0.5 text-[13px] text-slate-300">{prochaine.detail}</p>}
-          </div>
-          {prochaine.bouton && (
-            <button
-              type="button"
-              onClick={prochaine.bouton.onClick}
-              disabled={prochaine.bouton.disabled}
-              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-avisdoc-teal px-5 text-[14px] font-bold text-white disabled:opacity-50"
-            >
-              {i.etat === "pret_a_signer" && !aControler.length && <FileSignature className="size-4" />}
-              {i.etat === "suspendue" && !aControler.length && <CheckCircle2 className="size-4" />}
-              {prochaine.bouton.label}
+      <EnTeteFiche
+        initiales={initiales}
+        titre={`${i.prenom} ${i.nom}`}
+        badges={<>
+          <Badge className={ETAT_BADGE[i.etat]}>{ETAT_LABEL[i.etat]}</Badge>
+          {eligible && <Badge className={TEINTE.ok}>Éligible à l'affectation</Badge>}
+        </>}
+        sousTitre={[i.profession, i.rpps && `RPPS ${i.rpps}`, i.ville, i.createdAt && `inscrit(e) le ${frDate(i.createdAt.slice(0, 10))}`].filter(Boolean).join(" · ")}
+        actions={<>
+          {terminal && (
+            <button type="button" onClick={() => void reinitialiser()} className={BTN_SECONDAIRE}>
+              <RotateCcw className="size-3.5" /> Réinitialiser
             </button>
           )}
-        </section>
-      )}
+          {possible.renvoyer && (
+            <button type="button" onClick={() => void renvoyer()} disabled={occupe} title="Renvoyer le lien de connexion par e-mail" className={BTN_SECONDAIRE}>
+              <Mail className="size-3.5" /> Renvoyer le lien
+            </button>
+          )}
+          {possible.suspendre && (
+            <button type="button" onClick={() => setAction("suspendre")} className={BTN_SECONDAIRE}>
+              <Ban className="size-3.5" /> Suspendre
+            </button>
+          )}
+          {possible.refuser && (
+            <button type="button" onClick={() => setAction("refuser")} className={BTN_SECONDAIRE}>
+              <XCircle className="size-3.5" /> Refuser
+            </button>
+          )}
+        </>}
+        menu={menu}
+      >
+        <Parcours label="Parcours du requérant" etapes={etapes} fige={terminal} />
+      </EnTeteFiche>
 
-      <div className="flex flex-wrap items-start gap-5">
-        {/* Colonne principale */}
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <Card className="p-5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <SectionLabel className="mb-0">Pièces du dossier</SectionLabel>
-              <button type="button" onClick={() => setAjoutOuvert((o) => !o)} className="rounded-full border border-dashed border-border px-3 py-1.5 text-[12px] font-semibold text-avisdoc-ink hover:bg-muted">
+      {prochaine && <ProchaineAction {...prochaine} />}
+
+      <DeuxColonnes
+        principale={<>
+          <Section
+            titre="Pièces du dossier"
+            action={
+              <button type="button" onClick={() => setAjoutOuvert((o) => !o)} className={BTN_AJOUT}>
                 {ajoutOuvert ? "Fermer" : "+ Ajouter une pièce"}
               </button>
-            </div>
+            }
+          >
             {dernieres.length === 0 ? (
-              <p className="text-[13px] italic text-muted-foreground">Aucune pièce déposée.</p>
+              <Vide>Aucune pièce déposée.</Vide>
             ) : (
-              <div className="overflow-hidden rounded-xl border border-border">
+              <ListeBordee>
                 {dernieres.map((p) => <LignePiece key={p.id} p={p} />)}
-              </div>
+              </ListeBordee>
             )}
             {anciennes.length > 0 && (
               <details className="mt-3">
                 <summary className="cursor-pointer text-[12.5px] font-semibold text-muted-foreground">Versions précédentes ({anciennes.length})</summary>
-                <div className="mt-2 overflow-hidden rounded-xl border border-border opacity-80">
+                <ListeBordee className="mt-2 opacity-80">
                   {anciennes.map((p) => <LignePiece key={p.id} p={p} ancienne />)}
-                </div>
+                </ListeBordee>
               </details>
             )}
             {ajoutOuvert && <AjoutPiece inscriptionId={i.id} onDone={() => { setAjoutOuvert(false); void charger(); }} />}
-          </Card>
+          </Section>
 
-          <Card className="p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <SectionLabel className="mb-0">Formation et quiz</SectionLabel>
-              {formationEnLigne() && !i.formationVideoVueLe && !terminal && (
-                <button
-                  type="button"
-                  onClick={() => void validerVideo()}
-                  disabled={occupe}
-                  title="Marquer la vidéo comme vue, par exemple si le requérant l'a suivie en présentiel"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-[12px] font-semibold text-avisdoc-ink transition-colors hover:bg-muted disabled:opacity-50"
-                >
-                  <CheckCircle2 className="size-3.5" /> Valider la vidéo
-                </button>
-              )}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
+          <Section
+            titre="Formation et quiz"
+            action={formationEnLigne() && !i.formationVideoVueLe && !terminal && (
+              <button
+                type="button"
+                onClick={() => void validerVideo()}
+                disabled={occupe}
+                title="Marquer la vidéo comme vue, par exemple si le requérant l'a suivie en présentiel"
+                className={BTN_AJOUT.replace("border-dashed ", "")}
+              >
+                <CheckCircle2 className="size-3.5" /> Valider la vidéo
+              </button>
+            )}
+          >
+            <Indicateurs>
               <Indicateur
                 titre="Vidéo de formation"
                 valeur={formationEnLigne() ? `${i.formationVideoVueLe ? 100 : i.formationVideoCouverture ?? 0} %` : "—"}
@@ -837,86 +755,78 @@ export default function Fiche() {
                 progression={FORMATION.pdfs.length ? Math.round((FORMATION.pdfs.filter((d) => i.formationPdfsVus?.[d.id]).length / FORMATION.pdfs.length) * 100) : 0}
                 detail={FORMATION.pdfs.length ? "ouverts" : "Aucun PDF en ligne"}
               />
-            </div>
-          </Card>
+            </Indicateurs>
+          </Section>
 
-          <Card className="p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <SectionLabel className="mb-0">Journées</SectionLabel>
-              {journees.length > 0 && (
-                <span className="text-[12.5px] text-muted-foreground">
-                  {journees.length} suivie{journees.length > 1 ? "s" : ""}
-                  {crManquants.length > 0 && ` · ${crManquants.length} compte${crManquants.length > 1 ? "s" : ""} rendu${crManquants.length > 1 ? "s" : ""} manquant${crManquants.length > 1 ? "s" : ""}`}
-                </span>
-              )}
-            </div>
-            {journees.length === 0 ? (
-              <p className="text-[13px] italic text-muted-foreground">Aucun compte rendu ni facture pour l'instant.</p>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-border">
-                <table className="w-full min-w-[620px] border-collapse text-[13px]">
-                  <thead>
-                    <tr className="bg-muted/50 text-left text-[12px] text-muted-foreground">
-                      <th scope="col" className="px-4 py-2.5 font-semibold">Date</th>
-                      <th scope="col" className="px-4 py-2.5 font-semibold">Client · lieu</th>
-                      <th scope="col" className="px-4 py-2.5 font-semibold">Compte rendu</th>
-                      <th scope="col" className="px-4 py-2.5 font-semibold">Facture</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {journees.map((j) => (
-                      <tr key={j.id} className="border-t border-border/60 align-top">
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-avisdoc-ink">{frDate(j.date)}</td>
-                        <td className="px-4 py-3">{[j.client, j.lieu].filter(Boolean).join(" · ") || "—"}</td>
-                        <td className="px-4 py-3">
-                          {j.cr ? (
-                            <>
-                              <Badge className={j.cr.realisee ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}>
-                                {j.cr.realisee
-                                  ? `${j.cr.deroulement ? DEROULEMENT_LABEL[j.cr.deroulement] : "Reçu"}${j.cr.personnesVues != null ? ` · ${j.cr.personnesVues} pers.` : ""}`
-                                  : "Annulée"}
-                              </Badge>
-                              <div className="mt-1 text-[12px] text-muted-foreground">
-                                {j.cr.realisee
-                                  ? `${j.cr.dossiersTransmis ?? "?"} dossier(s) transmis · matériel ${j.cr.materielOk ? "OK" : "en défaut"}`
-                                  : ""}
-                                {j.cr.commentaire && <span className="block text-avisdoc-ink">« {j.cr.commentaire} »</span>}
-                              </div>
-                            </>
-                          ) : j.date > today ? (
-                            <span className="text-muted-foreground">À venir</span>
-                          ) : (
-                            <Badge className="bg-rose-100 text-rose-700">Manquant{j.crRappels ? ` · relancé ${j.crRappels}×` : ""}</Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {j.facturePath ? (
-                            <button type="button" onClick={() => void ouvrirFacture(j.facturePath!)} className="inline-flex items-center gap-1 font-semibold text-avisdoc-teal hover:underline">
-                              <Download className="size-3.5" /> Télécharger
-                            </button>
-                          ) : (
-                            <span className="text-muted-foreground">Non déposée</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <Section
+            titre="Journées"
+            action={journees.length > 0 && (
+              <Compteur>
+                {journees.length} suivie{journees.length > 1 ? "s" : ""}
+                {crManquants.length > 0 && ` · ${crManquants.length} compte${crManquants.length > 1 ? "s" : ""} rendu${crManquants.length > 1 ? "s" : ""} manquant${crManquants.length > 1 ? "s" : ""}`}
+              </Compteur>
             )}
-          </Card>
-        </div>
-
-        {/* Colonne latérale */}
-        <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
-          <Card className="p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <SectionLabel className="mb-0">Informations</SectionLabel>
-              <Badge className={i.infosCompletes ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-700"}>
-                {i.infosCompletes ? "Complètes" : "À compléter"}
-              </Badge>
-            </div>
-            <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] gap-x-3 gap-y-2 text-[13px]">
+          >
+            {journees.length === 0 ? (
+              <Vide>Aucun compte rendu ni facture pour l'instant.</Vide>
+            ) : (
+              <TableauBorde>
+                <thead>
+                  <tr className={TR_TETE}>
+                    <th scope="col" className={TH}>Date</th>
+                    <th scope="col" className={TH}>Client · lieu</th>
+                    <th scope="col" className={TH}>Compte rendu</th>
+                    <th scope="col" className={TH}>Facture</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {journees.map((j) => (
+                    <tr key={j.id} className={TR}>
+                      <td className={cn(TD, "whitespace-nowrap font-semibold text-avisdoc-ink")}>{frDate(j.date)}</td>
+                      <td className={TD}>{[j.client, j.lieu].filter(Boolean).join(" · ") || "—"}</td>
+                      <td className={TD}>
+                        {j.cr ? (
+                          <>
+                            <Badge className={j.cr.realisee ? TEINTE.ok : "bg-slate-200 text-slate-600"}>
+                              {j.cr.realisee
+                                ? `${j.cr.deroulement ? DEROULEMENT_LABEL[j.cr.deroulement] : "Reçu"}${j.cr.personnesVues != null ? ` · ${j.cr.personnesVues} pers.` : ""}`
+                                : "Annulée"}
+                            </Badge>
+                            <div className="mt-1 text-[12px] text-muted-foreground">
+                              {j.cr.realisee
+                                ? `${j.cr.dossiersTransmis ?? "?"} dossier(s) transmis · matériel ${j.cr.materielOk ? "OK" : "en défaut"}`
+                                : ""}
+                              {j.cr.commentaire && <span className="block text-avisdoc-ink">« {j.cr.commentaire} »</span>}
+                            </div>
+                          </>
+                        ) : j.date > today ? (
+                          <span className="text-muted-foreground">À venir</span>
+                        ) : (
+                          <Badge className={TEINTE.erreur}>Manquant{j.crRappels ? ` · relancé ${j.crRappels}×` : ""}</Badge>
+                        )}
+                      </td>
+                      <td className={TD}>
+                        {j.facturePath ? (
+                          <button type="button" onClick={() => void ouvrirFacture(j.facturePath!)} className="inline-flex items-center gap-1 font-semibold text-avisdoc-teal hover:underline">
+                            <Download className="size-3.5" /> Télécharger
+                          </button>
+                        ) : (
+                          <span className="text-muted-foreground">Non déposée</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </TableauBorde>
+            )}
+          </Section>
+        </>}
+        laterale={<>
+          <Section
+            titre="Informations"
+            action={<Badge className={i.infosCompletes ? TEINTE.ok : TEINTE.alerte}>{i.infosCompletes ? "Complètes" : "À compléter"}</Badge>}
+          >
+            <ListeInfos>
               <Info k="Civilité" v={i.civilite} />
               <Info k="E-mail" v={i.email} />
               <Info k="Téléphone" v={i.telephone} />
@@ -925,11 +835,10 @@ export default function Fiche() {
               <Info k="Identité" v={i.identiteSource === "psc" ? "Pro Santé Connect" : i.identiteSource === "secours" ? "Voie de secours" : ""} />
               <Info k="Assurance RCP" v={[i.rcpAssureur, i.rcpPolice && `n° ${i.rcpPolice}`, i.rcpDateFin && `jusqu'au ${frDate(i.rcpDateFin)}`].filter(Boolean).join(" · ")} />
               {i.motif && <Info k="Motif" v={<span className="text-avisdoc-coral">{i.motif}</span>} />}
-            </dl>
-          </Card>
+            </ListeInfos>
+          </Section>
 
-          <Card className="p-5">
-            <SectionLabel className="mb-2">Contrat</SectionLabel>
+          <Section titre="Contrat">
             {contrats.length === 0 ? (
               <p className="text-[13px] leading-relaxed text-muted-foreground">
                 {i.etat === "pret_a_signer"
@@ -940,7 +849,7 @@ export default function Fiche() {
               <div className="flex flex-col gap-2">
                 {contrats.map((c) => {
                   const label = c.statut === "signe" ? "Signé" : c.statut === "refuse" ? "Refusé" : c.statut === "expire" ? "Expiré" : "Envoyé";
-                  const badge = c.statut === "signe" ? "bg-emerald-100 text-emerald-700" : c.statut === "refuse" ? "bg-rose-100 text-rose-700" : c.statut === "expire" ? "bg-orange-100 text-orange-700" : "bg-indigo-100 text-indigo-700";
+                  const badge = c.statut === "signe" ? TEINTE.ok : c.statut === "refuse" ? TEINTE.erreur : c.statut === "expire" ? TEINTE.alerte : TEINTE.info;
                   return (
                     <div key={c.id} className="rounded-xl border border-border/70 p-3">
                       <div className="flex items-center gap-2 text-[13px]">
@@ -952,17 +861,17 @@ export default function Fiche() {
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {c.statut === "envoye" && c.signUrl && (
-                          <a href={c.signUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                          <a href={c.signUrl} target="_blank" rel="noopener noreferrer" className={BTN_LIGNE}>
                             <ExternalLink className="size-3" /> Lien de signature
                           </a>
                         )}
                         {c.signedPath && (
-                          <button type="button" onClick={() => void telechargerContrat(c.signedPath!)} className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-[11.5px] font-bold text-white">
+                          <button type="button" onClick={() => void telechargerContrat(c.signedPath!)} className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1.5 text-[11.5px] font-bold text-white">
                             <Download className="size-3" /> Contrat signé
                           </button>
                         )}
                         {c.preuvePath && (
-                          <button type="button" onClick={() => void telechargerContrat(c.preuvePath!)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                          <button type="button" onClick={() => void telechargerContrat(c.preuvePath!)} className={BTN_LIGNE}>
                             <Download className="size-3" /> Preuve
                           </button>
                         )}
@@ -972,44 +881,11 @@ export default function Fiche() {
                 })}
               </div>
             )}
-          </Card>
+          </Section>
 
-          <Card className="p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <SectionLabel className="mb-0">Historique</SectionLabel>
-              {historique.length > 4 && (
-                <button type="button" onClick={() => setHistOuvert((o) => !o)} aria-expanded={histOuvert} className="text-[12.5px] font-semibold text-avisdoc-teal hover:underline">
-                  {histOuvert ? "Réduire" : `Tout voir (${historique.length})`}
-                </button>
-              )}
-            </div>
-            {historique.length === 0 ? (
-              <p className="text-[13px] italic text-muted-foreground">Aucun événement.</p>
-            ) : (
-              <ol className="flex flex-col gap-3">
-                {histVisible.map((h) => {
-                  const d = (h.detail ?? {}) as Record<string, unknown>;
-                  const detail = (d.erreur ?? d.manquants ?? d.motif) as string | undefined;
-                  const echec = h.action === "contrat_echec" || h.action === "contrat_bloque" || h.action === "lien_echec";
-                  return (
-                    <li key={h.id} className="grid grid-cols-[10px_minmax(0,1fr)] gap-2.5 text-[13px]">
-                      <span aria-hidden="true" className={cn("mt-1.5 size-2 rounded-full", echec ? "bg-avisdoc-coral" : "bg-avisdoc-teal")} />
-                      <div className="min-w-0">
-                        <div className={cn("font-semibold", echec ? "text-avisdoc-coral" : "text-avisdoc-ink")}>{ACTION_HISTORIQUE[h.action] ?? h.action}</div>
-                        <div className="text-[12px] text-muted-foreground">
-                          {new Date(h.at).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-                          {h.acteur && ` · ${h.acteur}`}
-                        </div>
-                        {detail && <div className={cn("break-words text-[12px]", echec ? "text-avisdoc-coral" : "text-muted-foreground")}>{detail}</div>}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </Card>
-        </aside>
-      </div>
+          <Historique evenements={evenements} />
+        </>}
+      />
 
       {controle && (
         <ControleModal piece={controle} ins={i} onClose={() => setControle(null)} onDone={() => { setControle(null); void charger(); }} />
