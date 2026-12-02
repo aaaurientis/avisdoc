@@ -609,7 +609,7 @@ export default function Fiche() {
       <div className="min-w-0">
         <div className="text-[13.5px] font-semibold text-avisdoc-ink">{PIECE_TYPE_LABEL[p.type]}</div>
         <div className="text-[11.5px] text-muted-foreground">
-          v{p.version}{p.controleeLe ? ` · contrôlée le ${frDate(p.controleeLe)}` : ""}
+          v{p.version}{p.controleeLe ? ` · contrôlée le ${frDate(p.controleeLe.slice(0, 10))}` : ""}
         </div>
       </div>
       <div className="min-w-0 text-[12.5px] text-muted-foreground">
@@ -657,7 +657,7 @@ export default function Fiche() {
                 {eligible && <Badge className="bg-emerald-100 text-emerald-700">Éligible à l'affectation</Badge>}
               </div>
               <div className="mt-1 text-[13px] text-muted-foreground">
-                {[i.profession, i.rpps && `RPPS ${i.rpps}`, i.ville, i.createdAt && `inscrit(e) le ${frDate(i.createdAt)}`].filter(Boolean).join(" · ")}
+                {[i.profession, i.rpps && `RPPS ${i.rpps}`, i.ville, i.createdAt && `inscrit(e) le ${frDate(i.createdAt.slice(0, 10))}`].filter(Boolean).join(" · ")}
               </div>
             </div>
           </div>
@@ -782,14 +782,14 @@ export default function Fiche() {
                 titre="Vidéo de formation"
                 valeur={formationEnLigne() ? `${i.formationVideoVueLe ? 100 : i.formationVideoCouverture ?? 0} %` : "—"}
                 progression={formationEnLigne() ? (i.formationVideoVueLe ? 100 : i.formationVideoCouverture ?? 0) : 0}
-                detail={!formationEnLigne() ? "Pas encore en ligne" : i.formationVideoVueLe ? `Validée le ${frDate(i.formationVideoVueLe)}` : "Pas encore validée"}
+                detail={!formationEnLigne() ? "Pas encore en ligne" : i.formationVideoVueLe ? `Validée le ${frDate(i.formationVideoVueLe.slice(0, 10))}` : "Pas encore validée"}
               />
               <Indicateur
                 titre="Quiz"
                 valeur={i.quizTotal ? `${i.quizScore ?? 0} / ${i.quizTotal}` : "—"}
                 progression={i.quizTotal ? Math.round(((i.quizScore ?? 0) / i.quizTotal) * 100) : 0}
                 detail={i.quizReussiLe
-                  ? `Réussi le ${frDate(i.quizReussiLe)}${quiz.length > 1 ? ` · ${quiz.length} essais` : ""}`
+                  ? `Réussi le ${frDate(i.quizReussiLe.slice(0, 10))}${quiz.length > 1 ? ` · ${quiz.length} essais` : ""}`
                   : i.quizTentatives ? `Non réussi · ${i.quizTentatives} essai(s)` : "Pas encore passé"}
                 alerte={!i.quizReussiLe && !!i.quizTentatives}
               />
@@ -910,7 +910,7 @@ export default function Fiche() {
                         <Badge className={badge}>{label}</Badge>
                       </div>
                       <div className="mt-1 text-[12px] text-muted-foreground">
-                        Envoyé le {frDate(c.envoyeLe)}{c.signeLe ? ` · signé le ${frDate(c.signeLe)}` : ""}
+                        Envoyé le {frDate(c.envoyeLe.slice(0, 10))}{c.signeLe ? ` · signé le ${frDate(c.signeLe.slice(0, 10))}` : ""}
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {c.statut === "envoye" && c.signUrl && (
