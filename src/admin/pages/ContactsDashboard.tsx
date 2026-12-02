@@ -113,7 +113,7 @@ export default function ContactsDashboard() {
 
   const tuiles = [
     {
-      to: "/infirmieres",
+      to: "/requerants",
       label: "Requérants",
       icon: Stethoscope,
       accent: "text-sky-600",
@@ -126,7 +126,7 @@ export default function ContactsDashboard() {
 
   const onSelect = (id: string) => {
     if (id.startsWith("req-")) {
-      navigate(`/infirmieres/${id.slice(4)}`);
+      navigate(`/requerants/${id.slice(4)}`);
       return;
     }
     const c = contacts.find((x) => x.id === id);

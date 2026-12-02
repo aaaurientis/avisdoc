@@ -99,6 +99,12 @@ function GardeDeLaVeille({ children }: { children: React.ReactNode }) {
   return ok ? <>{children}</> : <Navigate to="/dashboard" replace />;
 }
 
+/** Ancienne adresse d'une fiche requérant (/infirmieres/:id) → /requerants/:id. */
+function AncienneFicheRequerant() {
+  const { id } = useParams();
+  return <Navigate to={`/requerants/${id ?? ""}`} replace />;
+}
+
 /** Les anciennes adresses de Paramétrage et CPR (dans la veille avant le 09/11) mènent à Admin, onglet demandé compris. */
 function VersAdmin({ to }: { to: string }) {
   const { search } = useLocation();
@@ -175,8 +181,11 @@ function Gate() {
           <Route path="/journees/expertises" element={<Garde module="journee"><JourneesExpertises /></Garde>} />
           <Route path="/journees/carte" element={<Garde module="journee"><JourneesCarte /></Garde>} />
           <Route path="/documents" element={<Garde module="documents"><Documents /></Garde>} />
-          <Route path="/infirmieres" element={<Garde module="sante"><Infirmieres /></Garde>} />
-          <Route path="/infirmieres/:id" element={<Garde module="sante"><InfirmiereFiche /></Garde>} />
+          <Route path="/requerants" element={<Garde module="sante"><Infirmieres /></Garde>} />
+          <Route path="/requerants/:id" element={<Garde module="sante"><InfirmiereFiche /></Garde>} />
+          {/* Anciennes adresses (avant le 02/12/2026) : /infirmieres → /requerants. */}
+          <Route path="/infirmieres" element={<Navigate to="/requerants" replace />} />
+          <Route path="/infirmieres/:id" element={<AncienneFicheRequerant />} />
           <Route path="/audit" element={<Garde module="admin"><Audit /></Garde>} />
           <Route path="/droits" element={<Garde module="admin"><Droits /></Garde>} />
           <Route path="/cles-mcp" element={<Garde module="admin"><ClesMcp /></Garde>} />

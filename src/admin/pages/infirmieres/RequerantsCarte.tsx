@@ -108,7 +108,7 @@ export default function RequerantsCarte({ items }: { items: ReqInscription[] }) 
         const lien = document.createElement("button");
         lien.textContent = "Ouvrir la fiche →";
         lien.style.cssText = "margin-top:6px;font-weight:700;color:#0CA6DF;background:none;border:0;padding:0;cursor:pointer";
-        lien.onclick = () => navigate(`/infirmieres/${i.id}`);
+        lien.onclick = () => navigate(`/requerants/${i.id}`);
         el.appendChild(lien);
         infoRef.current.setContent(el);
         infoRef.current.open({ map: carte, anchor: m });

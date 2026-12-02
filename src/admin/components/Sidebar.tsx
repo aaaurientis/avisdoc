@@ -144,7 +144,7 @@ const MENU: Entree[] = [
   // 5 — Professionnels de Santé (ex Contacts Médicaux).
   { module: "sante", label: "Professionnels de Santé", icon: HeartPulse, enfants: [
     { to: "/contacts", label: "Vue d'ensemble", icon: LayoutGrid, end: true },
-    { to: "/infirmieres", label: "Requérants", icon: Stethoscope },
+    { to: "/requerants", label: "Requérants", icon: Stethoscope },
     { to: "/contacts/requis", label: "Requis", icon: Users },
     { to: "/contacts/reseau", label: "Réseau Aval", icon: Building2 },
     { to: "/reseau-aval", label: "Trouver des médecins", icon: UserSearch },
