@@ -1,6 +1,7 @@
 // Fiche logistique d'une journée : formulaire (espace client, Hub) et affichage (Hub, espace client).
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // Champs : supabase/functions/_shared/fiche-logistique.ts (modèle AvisDoc v1.0).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -23,7 +24,10 @@ export function FormulaireFiche({
   occupe = false,
   onEnregistrer,
   onAnnuler,
+  chargerGoogle,
 }: {
+  /** Google Maps chargé (Places) : l'adresse est proposée et normalisée par Google. */
+  chargerGoogle?: () => Promise<any>;
   initiale: Fiche;
   avisdoc?: boolean;
   occupe?: boolean;
@@ -32,6 +36,38 @@ export function FormulaireFiche({
 }) {
   const [f, setF] = useState<Fiche>(initiale);
   const maj = (cle: string, v: Fiche[string]) => setF((x) => ({ ...x, [cle]: v }));
+
+  // Adresse : autocomplétion Google Places → adresse standardisée (formatted_address).
+  const adresseRef = useRef<HTMLInputElement | null>(null);
+  const [googleOk, setGoogleOk] = useState(false);
+  useEffect(() => {
+    if (!chargerGoogle) return;
+    let annule = false;
+    void (async () => {
+      try {
+        const google = await chargerGoogle();
+        const Places = google?.maps?.places;
+        if (annule || !adresseRef.current || !Places?.Autocomplete) return;
+        const ac = new Places.Autocomplete(adresseRef.current, {
+          componentRestrictions: { country: "fr" },
+          fields: ["formatted_address", "name", "types"],
+        });
+        ac.addListener("place_changed", () => {
+          const p = ac.getPlace() ?? {};
+          const adresse = String(p.formatted_address ?? "").replace(/, France$/, "");
+          // Un établissement (« Usine Michelin ») : son nom devant l'adresse.
+          const nom = p.name && !(p.types ?? []).includes("street_address") && !adresse.startsWith(p.name) ? `${p.name}, ` : "";
+          if (adresse) maj("adresse", nom + adresse);
+        });
+        setGoogleOk(true);
+      } catch {
+        /* sans clé ou script bloqué : saisie libre */
+      }
+    })();
+    return () => {
+      annule = true;
+    };
+  }, [chargerGoogle]);
 
   return (
     <form
@@ -51,7 +87,7 @@ export function FormulaireFiche({
             {s.champs.filter((c) => visible(c, f)).map((c) => {
               const id = `fl-${c.cle}`;
               const bloque = !!c.fige || (!!c.avisdoc && !avisdoc);
-              const large = c.type === "long" || c.type === "case" || c.type === "ouiNon";
+              const large = c.type === "long" || c.type === "adresse" || c.type === "case" || c.type === "ouiNon";
               if (c.type === "case") {
                 return (
                   <label key={c.cle} htmlFor={id} className="col-span-full flex items-start gap-2.5 text-[13px] text-avisdoc-ink">
@@ -87,7 +123,24 @@ export function FormulaireFiche({
               return (
                 <label key={c.cle} htmlFor={id} className={cn("block text-[12.5px] text-muted-foreground", large && "col-span-full")}>
                   {c.label}
-                  {c.type === "long" ? (
+                  {c.type === "adresse" ? (
+                    <>
+                      <input
+                        id={id}
+                        ref={adresseRef}
+                        autoComplete="off"
+                        value={String(f[c.cle] ?? "")}
+                        onChange={(e) => maj(c.cle, e.target.value)}
+                        onKeyDown={(e) => {
+                          // Entrée valide la suggestion Google sans envoyer le formulaire.
+                          if (e.key === "Enter" && googleOk) e.preventDefault();
+                        }}
+                        placeholder={googleOk ? "Commencez à taper l'adresse ou le nom du site…" : undefined}
+                        className={INPUT}
+                      />
+                      {googleOk && <span className="mt-1 block text-[11.5px] text-muted-foreground">Choisissez une suggestion : l'adresse est normalisée par Google Maps.</span>}
+                    </>
+                  ) : c.type === "long" ? (
                     <textarea id={id} rows={2} disabled={bloque} value={String(f[c.cle] ?? "")} onChange={(e) => maj(c.cle, e.target.value)} className={INPUT} />
                   ) : (
                     <input

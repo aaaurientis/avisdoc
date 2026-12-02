@@ -13,7 +13,7 @@ export const cleJournee = (date: string, client: string, lieu: string) =>
 /** Seuil de l'AIPD : en dessous (≤ 10 dossiers), les résultats d'une journée ne sont pas montrés. */
 export const SEUIL_AIPD = 10;
 
-export type TypeChamp = "texte" | "long" | "nombre" | "tel" | "email" | "case" | "ouiNon";
+export type TypeChamp = "texte" | "adresse" | "long" | "nombre" | "tel" | "email" | "case" | "ouiNon";
 
 export interface ChampFiche {
   cle: string;
@@ -38,7 +38,7 @@ export const FICHE_LOGISTIQUE: SectionFiche[] = [
     champs: [
       { cle: "entreprise", label: "Entreprise", type: "texte", fige: true },
       { cle: "societeVisitee", label: "Société visitée (si la journée a lieu chez votre client)", type: "texte" },
-      { cle: "adresse", label: "Adresse", type: "long" },
+      { cle: "adresse", label: "Adresse", type: "adresse" },
       { cle: "acces", label: "Code d'accès / étage / bâtiment", type: "texte" },
       { cle: "dates", label: "Date(s) de la journée", type: "texte", fige: true },
       { cle: "salaries", label: "Nombre de salariés attendus", type: "nombre" },

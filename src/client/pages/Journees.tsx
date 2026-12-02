@@ -5,6 +5,7 @@ import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, M
 import { toast } from "sonner";
 import { Card, Modal, PageHeader, SectionLabel } from "../../admin/components/ui";
 import { FormulaireFiche } from "../../admin/components/FicheLogistique";
+import { chargerGoogle } from "../lib/googleMaps";
 import { cn } from "@/lib/utils";
 import { journeesRepo, type JourneeClient, type ListeJournees } from "../lib/journees";
 import { champsFiges, ficheComplete, SEUIL_AIPD, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
@@ -260,6 +261,7 @@ export function Journees({ clientNom }: { clientNom: string }) {
               ...champsFiges(clientNom, edition.date),
             }}
             occupe={occupe}
+            chargerGoogle={chargerGoogle}
             onEnregistrer={(f) => void enregistrer(f)}
             onAnnuler={() => setEdition(null)}
           />

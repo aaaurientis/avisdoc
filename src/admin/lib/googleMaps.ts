@@ -62,3 +62,10 @@ export function loadGoogleMaps(key: string): Promise<any> {
   });
   return loader;
 }
+
+/** Google chargé (Places importé à la demande), pour l'autocomplétion des adresses. */
+export async function chargerGoogle(): Promise<any> {
+  const google = await loadGoogleMaps(await fetchMapsKey());
+  if (!google?.maps?.places) await google.maps.importLibrary?.("places");
+  return google;
+}

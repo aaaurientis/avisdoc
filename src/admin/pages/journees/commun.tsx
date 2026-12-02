@@ -11,6 +11,7 @@ import { exigences } from "../../lib/typologies";
 import ExpertisesJournee, { useAvisDeLaJournee } from "./ExpertisesJournee";
 import { toast } from "sonner";
 import { FormulaireFiche, VueFiche } from "../../components/FicheLogistique";
+import { chargerGoogle } from "../../lib/googleMaps";
 import { cleDe, enregistrerFiche, useFichesLogistiques } from "../../data/logistiqueRepo";
 import { champsFiges, ficheComplete, type Fiche } from "../../../../supabase/functions/_shared/fiche-logistique";
 import { cn } from "@/lib/utils";
@@ -285,6 +286,7 @@ function BlocFicheLogistique({ j, fiche }: { j: JourneeDepistage; fiche: Fiche |
           <FormulaireFiche
             avisdoc
             occupe={occupe}
+            chargerGoogle={chargerGoogle}
             initiale={{
               ...(fiche ?? { adresse: j.lieu, salle: j.salle, acces: j.acces, contactNom: j.contactNom, contactTel: j.contactTel, contactEmail: j.contactEmail }),
               ...champsFiges(String(fiche?.entreprise || j.client), j.date),
