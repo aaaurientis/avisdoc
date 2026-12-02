@@ -28,6 +28,10 @@ const VUES: { key: Vue; label: string }[] = [
   { key: "a_configurer", label: "À configurer" },
 ];
 
+/** Message lisible d'une erreur (les erreurs Supabase ne sont pas des Error). */
+const messageDe = (e: unknown, defaut: string) =>
+  (e as { message?: string } | null)?.message || defaut;
+
 const BOUTON_PRINCIPAL =
   "inline-flex h-10 items-center gap-1.5 rounded-full bg-avisdoc-teal px-4 text-[13px] font-bold text-white transition-[filter] hover:brightness-95 disabled:opacity-50";
 const BOUTON_SITE =
@@ -52,7 +56,7 @@ export default function EspacesClients() {
     if (!existants) {
       espacesRepo.clientsExistants()
         .then(setExistants)
-        .catch((e) => { setExistants([]); toast.error(e instanceof Error ? e.message : "Liste des clients indisponible."); });
+        .catch((e) => { setExistants([]); toast.error(messageDe(e, "Liste des clients indisponible.")); });
     }
   };
   // Un client Qonto a déjà un espace si un espace lui est rattaché, ou porte son nom.
@@ -69,7 +73,7 @@ export default function EspacesClients() {
       toast.success("Espace créé : ajoutez le logo, le domaine et les utilisateurs.");
       navigate(`/espace-clients/${id}`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Création impossible.");
+      toast.error(messageDe(e, "Création impossible."));
     } finally {
       setBusy(false);
     }
@@ -78,7 +82,7 @@ export default function EspacesClients() {
   useEffect(() => {
     espacesRepo.liste()
       .then(setItems)
-      .catch((e) => setErreur(e instanceof Error ? e.message : "Lecture impossible."))
+      .catch((e) => setErreur(messageDe(e, "Lecture impossible.")))
       .finally(() => setLoading(false));
   }, []);
 
@@ -285,7 +289,7 @@ export function EspaceClientFiche() {
       setClient({ ...client, company: edition.trim() });
       setEdition(null);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Renommage impossible.");
+      toast.error(messageDe(e, "Renommage impossible."));
     }
   };
 
@@ -303,7 +307,7 @@ export function EspaceClientFiche() {
       toast.success("Espace supprimé.");
       navigate("/espace-clients");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Suppression impossible.");
+      toast.error(messageDe(e, "Suppression impossible."));
     }
   };
 
