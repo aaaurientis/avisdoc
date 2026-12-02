@@ -117,11 +117,11 @@ Deno.serve(async (req) => {
     admin.from("admin_prospects").select("name, city, found_by, owner_email, deleted_at").gte("created_at", d0).lt("created_at", d1),
     admin.from("admin_prospects").select("name").gte("enriched_at", d0).lt("enriched_at", d1),
     admin.from("admin_merx_demandes").select("kind, request, status, found_count, requested_by").eq("kind", "recherche").gte("created_at", d0).lt("created_at", d1).order("created_at"),
-    admin.from("admin_clients").select("company, stage, referent").gte("created_at", d0).lt("created_at", d1),
+    admin.from("admin_clients").select("company, stage, referent").neq("crm", "espace").gte("created_at", d0).lt("created_at", d1),
     admin.from("admin_accounts").select("name").gte("created_at", d0).lt("created_at", d1),
     admin.from("admin_notes_dictees").select("owner_email, statut").gte("created_at", d0).lt("created_at", d1),
     admin.from("admin_prospects").select("name").gte("deleted_at", d0).lt("deleted_at", d1),
-    admin.from("admin_clients").select("company").gte("deleted_at", d0).lt("deleted_at", d1),
+    admin.from("admin_clients").select("company").neq("crm", "espace").gte("deleted_at", d0).lt("deleted_at", d1),
     admin.from("admin_accounts").select("name").gte("deleted_at", d0).lt("deleted_at", d1),
   ]);
   const erreur = [faites, programmees, aDemain, nouveauxProspects, approfondis, demandes, affaires, clients, notes, jeteesP, jeteesA, jeteesC].find((r) => r.error)?.error;

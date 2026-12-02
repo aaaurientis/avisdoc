@@ -71,7 +71,7 @@ export default function NouvelleAction({
     let vivant = true;
     void (async () => {
       const [affaires, prospects, clients] = await Promise.all([
-        supabaseAdmin.from("admin_clients").select("id, company").is("deleted_at", null).order("company"),
+        supabaseAdmin.from("admin_clients").select("id, company").is("deleted_at", null).neq("crm", "espace").order("company"),
         supabaseAdmin.from("admin_prospects").select("id, name").is("deleted_at", null).order("name"),
         supabaseAdmin.from("admin_accounts").select("id, name").is("deleted_at", null).order("name"),
       ]);

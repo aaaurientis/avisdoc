@@ -49,7 +49,7 @@ export async function lireFiche(sb: SupabaseClient, nom: string): Promise<string
   const q = nu(nom);
   const [prospects, affaires, comptes] = await Promise.all([
     sb.from("admin_prospects").select("name, city, activity, siren, headcount_band, contact_name, contact_role, contact_email, rationale, approach, score_total, dossier, enriched_at, converted_client_id").is("deleted_at", null).limit(400),
-    sb.from("admin_clients").select("company, ville, siren, effectif, stage, jours, tarif, depistes, orientes").is("deleted_at", null).limit(400),
+    sb.from("admin_clients").select("company, ville, siren, effectif, stage, jours, tarif, depistes, orientes").is("deleted_at", null).neq("crm", "espace").limit(400),
     sb.from("admin_accounts").select("name, sector, signed_on").is("deleted_at", null).limit(400),
   ]);
 

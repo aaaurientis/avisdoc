@@ -477,7 +477,7 @@ Deno.serve(async (req: Request) => {
       // Ses fiches, pour que Merx rattache ce qu'il raconte à la bonne entreprise.
       const [prospects, affaires, comptes, stages, terrain] = await Promise.all([
         sb.from("admin_prospects").select("id, name, city").is("deleted_at", null).limit(300),
-        sb.from("admin_clients").select("id, company, ville").is("deleted_at", null).limit(300),
+        sb.from("admin_clients").select("id, company, ville").is("deleted_at", null).neq("crm", "espace").limit(300),
         sb.from("admin_accounts").select("id, name").is("deleted_at", null).limit(300),
         sb.from("admin_pipeline_stages").select("label").order("position"),
         sb.from("admin_terrain").select("nature, famille").is("deleted_at", null).not("famille", "is", null).limit(400),
