@@ -4,7 +4,7 @@
 // une ligne par journée (client, devis, expert, lieu, confirmations, dermatoscope…).
 // Fonctions pures (sans réseau) : testées dans journees.test.ts.
 
-import { CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
+import { clientHistorique, CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
 
 export interface FichierS3 {
   key: string;
@@ -279,6 +279,8 @@ export function regrouperJournees<T extends JourneeDepistage>(journees: T[]): T[
 export interface LigneHistorique {
   date: string;
   client: string;
+  /** Payeur précisé dans le suivi (ex. Groupama : Nièvre, Cher, Nexson). */
+  client_precision?: string | null;
   lieu: string;
   code_postal: string | null;
   requerant_nom: string;
@@ -303,11 +305,13 @@ export function ajouterHistorique(journees: JourneeDepistage[], lignes: LigneHis
   const ajout: JourneeDepistage[] = [];
   lignes.forEach((l, n) => {
     const lieu = [l.lieu, l.code_postal].filter(Boolean).join(" ");
-    if (deja.has(cleDe(l.date, l.client, lieu)) || deja.has(cleDe(l.date, l.client, l.lieu))) return;
+    const client = clientHistorique(l.client, l.client_precision);
+    const dejaLa = (c: string) => deja.has(cleDe(l.date, c, lieu)) || deja.has(cleDe(l.date, c, l.lieu));
+    if (dejaLa(l.client) || dejaLa(client)) return;
     ajout.push({
       id: ID_HISTORIQUE + n,
       creeLe: "",
-      client: l.client,
+      client,
       commandees: null,
       devis: "",
       requerant: [l.requerant_prenom, l.requerant_nom].filter(Boolean).join(" "),

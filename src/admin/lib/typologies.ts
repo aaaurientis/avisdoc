@@ -92,3 +92,33 @@ export function typologieDuClient(nomExtraction: string, affectations: Affectati
   const t = r && typologies.find((x) => x.id === r.affectation.typologie_id);
   return t ?? typologies.find((x) => x.par_defaut) ?? null;
 }
+
+/**
+ * Journées historiques : le suivi tenu à la main note « Groupama » comme client et le payeur dans
+ * une colonne à part (client_precision : Nièvre, Cher, Nexson…). La précision donne le nom du
+ * client Qonto ; sans précision reconnue, le nom saisi reste tel quel (non rapproché, signalé).
+ */
+const PRECISIONS: { client: string; mots: string[]; qonto: string }[] = [
+  { client: "groupama", mots: ["nievre", "58", "nevers"], qonto: "Groupama Rhône-Alpes-Auvergne" },
+  { client: "groupama", mots: ["cher", "18", "bourges"], qonto: "FED DEPART CAISSES LOCALES ASSUR DU CHER" },
+  { client: "groupama", mots: ["nexson"], qonto: "NEXSON GROUP - INDUSTRY" },
+  { client: "groupama", mots: ["loire", "42"], qonto: "FEDERATION GROUPAMA RHONE ALPES AUVERGNE DE LA LOIRE" },
+  { client: "groupama", mots: ["savoie", "73"], qonto: "FEDERATION GROUPAMA RHONE ALPES AUVERGNE DE SAVOIE" },
+];
+
+/** Noms courts du suivi → client Qonto, quelle que soit la précision (validé le 2026-12-02). */
+const RENOMMAGES: Record<string, string> = {
+  ipsen: "IPSEN Paris",
+  extreme: "EXTREME AGENCY",
+  vinci: "EUROVIA BRETAGNE",
+};
+
+export function clientHistorique(client: string, precision: string | null | undefined): string {
+  const c = normaliserNom(client);
+  if (RENOMMAGES[c]) return RENOMMAGES[c];
+  const mots = new Set(normaliserNom(precision ?? "").split(" ").filter(Boolean));
+  if (!mots.size) return client;
+  const trouves = PRECISIONS.filter((p) => p.client === c && p.mots.some((m) => mots.has(m)));
+  // Deux payeurs possibles (ex. « Cher / Nièvre ») : on ne devine pas.
+  return trouves.length === 1 ? trouves[0].qonto : client;
+}
