@@ -150,6 +150,7 @@ const MENU: Entree[] = [
     { to: "/contacts/requis", label: "Requis", icon: Users },
     { to: "/contacts/reseau", label: "Réseau Aval", icon: Building2 },
     { to: "/reseau-aval", label: "Trouver des médecins", icon: UserSearch },
+    { to: "/dermatologues", label: "Carte des dermatologues", icon: MapPinned },
   ] },
   // Statistiques : journées de dépistage et expertises (extractions S3). Droit « journee ».
   { module: "journee", label: "Statistiques", icon: CalendarCheck, enfants: [
