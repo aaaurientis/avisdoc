@@ -11,7 +11,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { ajouterHistorique, lireExtraction, type Extraction, type FichierS3, type JourneeDepistage, type LigneHistorique } from "../lib/journees";
 import { reglesDe, typologieDuClient, type Affectation, type Regles, type Typologie } from "../lib/typologies";
 import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
-import { lireExpertises, parJournee, type Expertise } from "../lib/expertises";
+import { indexerHistorique, lireExpertises, parJournee, type Expertise } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
 
 export interface EtatJournees {
@@ -45,6 +45,11 @@ function changer(p: Partial<EtatJournees>) {
   if (p.source !== undefined || p.historique !== undefined) {
     const ex = etat.source ? lireExtraction(etat.source.texte) : null;
     etat.extraction = ex ? { ...ex, journees: ajouterHistorique(ex.journees, etat.historique) } : null;
+    // Les expertises des journées historiques suivent les journées affichées.
+    if (etatExp.expertises.length) {
+      etatExp = { ...etatExp, index: indexer(etatExp.expertises) };
+      abonnesExp.forEach((f) => f());
+    }
   }
   abonnes.forEach((f) => f());
 }
@@ -152,9 +157,14 @@ function changerExp(p: Partial<EtatExpertises>) {
   abonnesExp.forEach((f) => f());
 }
 
+/** Index des expertises par journée : export (date + lieu + numéro) et journées historiques (identifiants). */
+function indexer(expertises: Expertise[]): Map<string, Expertise[]> {
+  return indexerHistorique(parJournee(expertises), expertises, etat.extraction?.journees ?? []);
+}
+
 function appliquer(source: Source) {
   const { expertises, colonnesManquantes } = lireExpertises(source.texte);
-  changerExp({ source, expertises, colonnesManquantes, index: parJournee(expertises), info: null });
+  changerExp({ source, expertises, colonnesManquantes, index: indexer(expertises), info: null });
 }
 
 export async function chargerExpertises(): Promise<void> {

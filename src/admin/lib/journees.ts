@@ -147,6 +147,8 @@ export interface JourneeDepistage {
   dateRetourDermatoscope: string;
   /** Journée historique (tenue avant la plateforme, table journees_historique) : absente de l'export S3. */
   historique?: boolean;
+  /** Journée historique : identifiants de dossier de ses expertises (envoyées hors planning, sans date d'événement). */
+  expertisesIds?: string[];
 }
 
 /** En-tête normalisé : minuscules, sans accents ni ponctuation. « Numéro journée » → « numero journee ». */
@@ -282,6 +284,8 @@ export interface LigneHistorique {
   requerant_nom: string;
   requerant_prenom: string;
   requis: string | null;
+  /** Identifiants de dossier des expertises du requérant ce jour-là (migration 0105). */
+  expertises_ids?: string[] | null;
 }
 
 /** Premier identifiant des journées historiques : loin des rangs de l'extraction. */
@@ -326,6 +330,7 @@ export function ajouterHistorique(journees: JourneeDepistage[], lignes: LigneHis
       retourDermatoscope: "",
       dateRetourDermatoscope: "",
       historique: true,
+      expertisesIds: l.expertises_ids ?? [],
     });
   });
   return regrouperJournees([...journees, ...ajout]);

@@ -107,7 +107,8 @@ export function lireExpertises(texte: string): ExtractionExpertises {
 export const enJournee = (e: Expertise) => !!e.date && e.numero !== null;
 
 const cle = (date: string, lieu: string, numero: number | null) => `${date}|${normaliser(lieu)}|${numero ?? ""}`;
-export const cleJournee = (j: JourneeDepistage) => cle(j.date, j.lieu, j.numero);
+export const cleJournee = (j: JourneeDepistage) =>
+  j.historique ? `h|${j.date}|${normaliser(j.lieu)}|${normaliser(j.requerant)}` : cle(j.date, j.lieu, j.numero);
 
 /** Les expertises de chaque journée, par clé Date + Lieu + Numéro journée. */
 export function parJournee(expertises: Expertise[]): Map<string, Expertise[]> {
@@ -118,6 +119,22 @@ export function parJournee(expertises: Expertise[]): Map<string, Expertise[]> {
     const l = m.get(k);
     if (l) l.push(e);
     else m.set(k, [e]);
+  }
+  return m;
+}
+
+/**
+ * L'index complété par les journées historiques : leurs expertises, envoyées hors planning, n'ont
+ * ni date d'événement ni numéro de journée ; chaque journée historique porte leurs identifiants.
+ */
+export function indexerHistorique(index: Map<string, Expertise[]>, expertises: Expertise[], journees: JourneeDepistage[]): Map<string, Expertise[]> {
+  const historiques = journees.filter((j) => j.historique && j.expertisesIds?.length);
+  if (!historiques.length) return index;
+  const parId = new Map(expertises.map((e) => [e.id, e]));
+  const m = new Map(index);
+  for (const j of historiques) {
+    const liste = (j.expertisesIds ?? []).map((id) => parId.get(id)).filter((e): e is Expertise => !!e);
+    if (liste.length) m.set(cleJournee(j), liste);
   }
   return m;
 }
