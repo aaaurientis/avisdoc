@@ -178,7 +178,10 @@ export function Journees({ clientNom }: { clientNom: string }) {
                     <li key={j.cle} className="flex flex-wrap items-center gap-3 py-3">
                       <CalendarDays className="size-5 shrink-0 text-avisdoc-teal" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-semibold text-avisdoc-ink">{capitale(dateLongue(j.date))}</div>
+                        <div className="text-[14px] font-semibold text-avisdoc-ink">
+                          {capitale(dateLongue(j.date))}
+                          {j.fiche?.societeVisitee ? <span className="font-normal text-muted-foreground"> · chez {String(j.fiche.societeVisitee)}</span> : null}
+                        </div>
                         <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
                           <MapPin className="size-3.5 shrink-0" /> <span className="truncate">{j.lieu || "Lieu à préciser"}</span>
                         </div>
