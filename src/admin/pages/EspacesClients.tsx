@@ -14,7 +14,7 @@ import {
   etatUtilisateur, useEspaceClient,
 } from "../espace/EspaceClientCard";
 import {
-  BTN_PRINCIPAL, BTN_SECONDAIRE, CHAMP, Chargement, DeuxColonnes, EnTeteFiche, Info, LienRetour, ListeInfos,
+  BarreListe, BTN_PRINCIPAL, BTN_SECONDAIRE, CHAMP, Erreur, EtatListe, LISTE_TABLE, LISTE_TD, LISTE_TH, LISTE_TR, LISTE_TR_TETE, Recherche, Vues, Chargement, DeuxColonnes, EnTeteFiche, Info, LienRetour, ListeInfos,
   Parcours, ProchaineAction, Section, initialesDe, type Etape, type Prochaine,
 } from "../components/gabarit";
 import RendezVousCard from "../espace/RendezVousCard";
@@ -114,53 +114,29 @@ export default function EspacesClients() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {VUES.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              onClick={() => setVue(v.key)}
-              aria-pressed={vue === v.key}
-              className={cn(
-                "rounded-full border px-4 py-2 text-[13px] font-semibold transition-colors",
-                vue === v.key ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
-              )}
-            >
-              {v.label} <span className="ml-1 opacity-70">{compte(v.key)}</span>
-            </button>
-          ))}
-        </div>
-        <label className="relative w-full sm:w-72">
-          <span className="sr-only">Rechercher un client</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Rechercher un client, un domaine…"
-            className="w-full rounded-full border border-border bg-card py-2 pl-9 pr-4 text-[13px] outline-none focus:border-avisdoc-teal"
-          />
-        </label>
-      </div>
+      <BarreListe>
+        <Vues<Vue> vues={VUES.map((v) => ({ ...v, n: compte(v.key) }))} active={vue} onChange={setVue} />
+        <Recherche value={q} onChange={setQ} label="Rechercher un client" placeholder="Rechercher un client, un domaine…" />
+      </BarreListe>
 
-      {erreur && <p className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-[13px] text-rose-700">{erreur}</p>}
+      {erreur && <Erreur className="mb-4">{erreur}</Erreur>}
 
       <Card className="overflow-x-auto">
-        <table className="w-full min-w-[860px] border-collapse text-[13px]">
+        <table className={cn(LISTE_TABLE, "min-w-[860px] text-[13px]")}>
           <thead>
-            <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
-              <th scope="col" className="w-[26%] px-5 py-3 font-bold">Client</th>
-              <th scope="col" className="px-2.5 py-3 font-bold">Espace</th>
-              <th scope="col" className="px-2.5 py-3 font-bold">Utilisateurs</th>
-              <th scope="col" className="px-2.5 py-3 font-bold">Domaines</th>
-              <th scope="col" className="px-2.5 py-3 font-bold">Documents</th>
-              <th scope="col" className="px-5 py-3 font-bold">Prochaine journée</th>
+            <tr className={LISTE_TR_TETE}>
+              <th scope="col" className={cn(LISTE_TH, "w-[26%]")}>Client</th>
+              <th scope="col" className={LISTE_TH}>Espace</th>
+              <th scope="col" className={LISTE_TH}>Utilisateurs</th>
+              <th scope="col" className={LISTE_TH}>Domaines</th>
+              <th scope="col" className={LISTE_TH}>Documents</th>
+              <th scope="col" className={LISTE_TH}>Prochaine journée</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className="border-b border-border/60 last:border-b-0 hover:bg-muted/40">
-                <td className="px-5 py-3">
+              <tr key={c.id} className={LISTE_TR}>
+                <td className={LISTE_TD}>
                   <Link to={`/espace-clients/${c.id}`} className="block font-semibold text-avisdoc-ink hover:text-avisdoc-teal hover:underline">
                     {c.company || "Sans nom"}
                   </Link>
@@ -168,8 +144,8 @@ export default function EspacesClients() {
                     {c.independant ? "Espace indépendant" : "Venu du CRM"}{!c.logo && " · sans logo"}
                   </span>
                 </td>
-                <td className="px-2.5 py-3"><Badge className={ETAT[c.etat].cls}>{ETAT[c.etat].label}</Badge></td>
-                <td className="px-2.5 py-3">
+                <td className={LISTE_TD}><Badge className={ETAT[c.etat].cls}>{ETAT[c.etat].label}</Badge></td>
+                <td className={LISTE_TD}>
                   {c.utilisateurs ? (
                     <>
                       <span className="font-semibold text-avisdoc-ink">{c.connectes} / {c.utilisateurs}</span>
@@ -182,9 +158,9 @@ export default function EspacesClients() {
                     <span className="text-muted-foreground">Aucun</span>
                   )}
                 </td>
-                <td className="px-2.5 py-3 text-muted-foreground">{c.domaines.join(", ") || "—"}</td>
-                <td className="px-2.5 py-3 text-muted-foreground">{c.documents || "—"}</td>
-                <td className="px-5 py-3 text-muted-foreground">
+                <td className={cn(LISTE_TD, "text-muted-foreground")}>{c.domaines.join(", ") || "—"}</td>
+                <td className={cn(LISTE_TD, "text-muted-foreground")}>{c.documents || "—"}</td>
+                <td className={cn(LISTE_TD, "text-muted-foreground")}>
                   {c.prochaineJournee ? `${frDate(c.prochaineJournee.date)}${c.prochaineJournee.lieu ? ` · ${c.prochaineJournee.lieu}` : ""}` : "—"}
                 </td>
               </tr>
@@ -192,13 +168,13 @@ export default function EspacesClients() {
           </tbody>
         </table>
         {!loading && rows.length === 0 && (
-          <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+          <EtatListe>
             {items.length === 0
               ? "Aucun espace client. Créez-en un avec « Créer un espace »."
               : "Aucun client dans cette vue."}
-          </p>
+          </EtatListe>
         )}
-        {loading && <p className="px-5 py-10 text-center text-sm text-muted-foreground">Chargement…</p>}
+        {loading && <EtatListe>Chargement…</EtatListe>}
       </Card>
 
       {creation && (

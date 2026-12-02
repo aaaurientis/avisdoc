@@ -5,7 +5,7 @@
 // toutes les autres vivent dans `data`, sous la clé de leur colonne.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Columns3, Download, FileSpreadsheet, LayoutGrid, List, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Columns3, Download, FileSpreadsheet, LayoutGrid, List, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import type { Account, AccountField, FieldType } from "../types";
 import { useAdminData } from "../data/AdminDataContext";
 import { supabaseAdmin } from "../data/supabaseAdmin";
@@ -24,6 +24,7 @@ import { tonNote } from "../lib/merx";
 import ColonnesClient from "./clients/ColonnesClient";
 import FicheClient from "./clients/FicheClient";
 import { cn } from "@/lib/utils";
+import { LISTE_TABLE, LISTE_TR, LISTE_TR_TETE, Recherche } from "../components/gabarit";
 import { confirmer } from "../components/Confirmation";
 import FiltresRepliables from "../components/FiltresRepliables";
 import { dansLeCrm, useCrm } from "../lib/crm";
@@ -372,15 +373,7 @@ export default function FichierClient() {
 
       {/* Recherche + bascule des vues */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] max-w-md flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={recherche}
-            onChange={(e) => setRecherche(e.target.value)}
-            placeholder="Rechercher un client…"
-            className="hub-input w-full rounded-full border border-border bg-card py-2.5 pl-10 pr-4 text-[13px] outline-none transition-colors focus:border-avisdoc-teal"
-          />
-        </div>
+        <Recherche value={recherche} onChange={setRecherche} label="Rechercher un client" placeholder="Rechercher un client…" className="min-w-[220px] max-w-md flex-1 sm:w-auto" />
         <FiltresRepliables actifs={Object.values(filtres).filter(Boolean).length}>
           <FiltresClients filtres={filtres} onChange={setFiltres} secteurs={tousSecteurs} />
         </FiltresRepliables>
@@ -408,7 +401,7 @@ export default function FichierClient() {
               type="button"
               onClick={() => setVue(id)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors",
+                "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
                 vue === id ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink",
               )}
             >
@@ -419,7 +412,7 @@ export default function FichierClient() {
       </div>
 
       {visibles.length === 0 ? (
-        <div className="rounded-2xl bg-muted/60 p-8 text-center">
+        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
           <SectionLabel>{accounts.length === 0 ? "Fichier vide" : "Aucun résultat"}</SectionLabel>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
             {accounts.length === 0
@@ -429,15 +422,16 @@ export default function FichierClient() {
         </div>
       ) : vue === "liste" ? (
         /* ── Tableau, en lecture seule ── */
-        <div className="overflow-x-auto overscroll-x-none rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[720px] border-collapse">
+        <div className="overflow-x-auto overscroll-x-none rounded-2xl border border-border bg-card shadow-soft">
+          <table className={cn(LISTE_TABLE, "min-w-[720px]")}>
             <thead>
-              <tr className="border-b border-border bg-muted/50">
-                <th className="w-10 px-3" />
+              <tr className={LISTE_TR_TETE}>
+                <th className="w-10 pl-5 pr-1" />
                 {accountFields.map((f) => (
                   <th
                     key={f.id}
-                    className="whitespace-nowrap px-4 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground"
+                    scope="col"
+                    className="whitespace-nowrap px-4 py-3 font-bold"
                   >
                     {f.label}
                   </th>
@@ -451,18 +445,18 @@ export default function FichierClient() {
                   key={a.id}
                   onClick={() => setFiche({ compte: a, mode: "lecture" })}
                   className={cn(
-                    "group cursor-pointer border-b border-border last:border-0 hover:bg-muted/30",
+                    "group cursor-pointer", LISTE_TR,
                     coches.has(a.id) && "bg-avisdoc-teal/5",
                   )}
                 >
-                  <td className="px-3" onClick={(e) => e.stopPropagation()}>
+                  <td className="pl-5 pr-1" onClick={(e) => e.stopPropagation()}>
                     <CaseFiche cochee={coches.has(a.id)} onBascule={() => cocher(a.id)} libelle={a.name} visible={coches.size > 0} />
                   </td>
                   {accountFields.map((f) => (
                     <td
                       key={f.id}
                       className={cn(
-                        "px-4 py-2.5 text-[13px] text-avisdoc-ink",
+                        "px-4 py-3 text-[13px] text-avisdoc-ink",
                         f.key === "etablissement" && "font-semibold",
                         !affiche(a, f) && "text-muted-foreground/50",
                       )}
@@ -471,7 +465,7 @@ export default function FichierClient() {
                       {f.key === "etablissement" && <PastilleApprofondie le={origineDe(a)?.enriched_at} className="ml-1.5" />}
                     </td>
                   ))}
-                  <td className="whitespace-nowrap px-2" onClick={(e) => e.stopPropagation()}>
+                  <td className="whitespace-nowrap pl-2 pr-4" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       onClick={() => setFiche({ compte: a, mode: "edition" })}

@@ -3,7 +3,7 @@
 // sans jamais être supprimée.
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { ArrowUpDown, Check, Download, Loader2, Mail, Pencil, Phone, Plus, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Check, Download, Loader2, Mail, Pencil, Phone, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import { supabaseAdmin } from "../data/supabaseAdmin";
@@ -18,6 +18,7 @@ import { completerStandard } from "../lib/standard";
 import { attendreDemande } from "../lib/merx-appels";
 import CaseFiche, { CaseColonne } from "../components/CaseFiche";
 import { cn } from "@/lib/utils";
+import { Erreur, LISTE_TABLE, LISTE_TR, LISTE_TR_TETE, Recherche } from "../components/gabarit";
 import ProspectFiche from "./prospects/ProspectFiche";
 import BrouillonEmail from "./prospects/BrouillonEmail";
 import { redigerEmailProspect } from "../lib/merx-appels";
@@ -109,7 +110,7 @@ function EnTete({
 }) {
   const active = tri.colonne === colonne;
   return (
-    <th className={cn("whitespace-nowrap px-4 py-2.5 text-left", className)}>
+    <th scope="col" className={cn("whitespace-nowrap px-4 py-3 text-left", className)}>
       <button
         type="button"
         onClick={() => onTrier(colonne)}
@@ -659,18 +660,10 @@ export default function Prospects() {
         }
       />
 
-      {erreur && <div className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">{erreur}</div>}
+      {erreur && <Erreur className="mb-4">{erreur}</Erreur>}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[240px] max-w-sm flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={recherche}
-            onChange={(e) => setRecherche(e.target.value)}
-            placeholder="Rechercher une entreprise, une ville…"
-            className="hub-input w-full rounded-full border border-border bg-card py-2 pl-10 pr-4 text-[13px] outline-none transition-colors focus:border-avisdoc-teal"
-          />
-        </div>
+        <Recherche value={recherche} onChange={setRecherche} label="Rechercher un prospect" placeholder="Rechercher une entreprise, une ville…" className="min-w-[240px] max-w-sm flex-1 sm:w-auto" />
         <FiltresRepliables actifs={Object.values(filtres).filter(Boolean).length}>
           <FiltresProspects
             filtres={filtres}
@@ -689,7 +682,7 @@ export default function Prospects() {
           <Loader2 className="size-4 animate-spin" /> Chargement des fiches…
         </div>
       ) : duVivier.length === 0 ? (
-        <div className="rounded-2xl bg-muted/60 p-8 text-center">
+        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
           <SectionLabel>Aucune fiche pour l’instant</SectionLabel>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
             Demandez une recherche à Merx : les entreprises qu’il trouve arrivent ici, les mieux notées en tête.
@@ -697,13 +690,13 @@ export default function Prospects() {
         </div>
       ) : (
         /* ── Liste : toutes les fiches d'un coup, triées par note ── */
-        <div ref={setZoneListe} className="overflow-x-auto overscroll-x-none rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[980px] border-collapse">
+        <div ref={setZoneListe} className="overflow-x-auto overscroll-x-none rounded-2xl border border-border bg-card shadow-soft">
+          <table className={cn(LISTE_TABLE, "min-w-[980px]")}>
             <thead>
-              <tr className="border-b border-border bg-muted/50">
+              <tr className={LISTE_TR_TETE}>
                 {/* Tout cocher d'un clic : sur une liste filtrée, cela ne prend que
                     ce qui est affiché — un secteur, un département, une recherche. */}
-                <th className="w-10 px-3">
+                <th className="w-10 pl-5 pr-1">
                   <CaseFiche
                     cochee={toutesCochees}
                     onBascule={() =>
@@ -733,28 +726,28 @@ export default function Prospects() {
                   key={p.id}
                   onClick={() => void ouvrir(p)}
                   className={cn(
-                    "group cursor-pointer border-b border-border last:border-0 hover:bg-muted/30",
+                    "group cursor-pointer", LISTE_TR,
                     coches.has(p.id) && "bg-avisdoc-teal/5",
                   )}
                 >
-                  <td className="px-3" onClick={(e) => e.stopPropagation()}>
+                  <td className="pl-5 pr-1" onClick={(e) => e.stopPropagation()}>
                     <CaseFiche cochee={coches.has(p.id)} onBascule={() => cocher(p.id)} libelle={p.name} visible={coches.size > 0} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[12.5px] text-muted-foreground">
+                  <td className="whitespace-nowrap px-4 py-3 text-[12.5px] text-muted-foreground">
                     <span className="block">{quandArrivee(p.created_at).date}</span>
                     <span className="block text-[11px] opacity-70">{quandArrivee(p.created_at).heure}</span>
                   </td>
-                  <td className="px-4 py-2.5 text-[13px] font-semibold text-avisdoc-ink">
+                  <td className="px-4 py-3 text-[13px] font-semibold text-avisdoc-ink">
                     {!p.opened_at && <span className="mr-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800">Nouveau</span>}
                     {p.name} <PastilleApprofondie le={p.enriched_at} />
                   </td>
-                  <td className="px-4 py-2.5 text-[13px] text-muted-foreground">
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground">
                     {/* Assez large pour que « Travaux publics et BTP » ou « Services
                         administratifs et de soutien » tiennent sur deux lignes : à trois,
                         la rangée se creuse pour rien. */}
                     <span className="block min-w-[10rem]">{secteurLisible(p.sector)}</span>
                   </td>
-                  <td className="px-4 py-2.5 text-[13px] text-muted-foreground">
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground">
                     {/* Deux lignes au plus : une description de cinq lignes étire la rangée
                         et l'on ne balaie plus la liste. Le texte entier reste dans la fiche,
                         et s'affiche au survol. */}
@@ -762,15 +755,15 @@ export default function Prospects() {
                       {p.activity || "—"}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-[13px] text-muted-foreground">{p.city || "—"}</td>
-                  <td className="px-4 py-2.5 text-[13px] text-muted-foreground">{p.contact_name || p.contact_email || "—"}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-[13px] text-muted-foreground">
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground">{p.city || "—"}</td>
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground">{p.contact_name || p.contact_email || "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-[13px] text-muted-foreground">
                     {effectifLabel(p.headcount_band) ?? "—"}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-3">
                     <Badge className={tonNote(p.score_total)}>{p.score_total ?? "—"}</Badge>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
+                  <td className="whitespace-nowrap px-4 py-3">
                     {/* Ce qu'il faut FAIRE. La note dit ce que vaut l'entreprise, la
                         fiabilité ce qu'on en sait ; c'est leur croisement qui se lit
                         d'un coup d'œil dans une liste de deux cents lignes. */}
@@ -783,12 +776,12 @@ export default function Prospects() {
                       );
                     })()}
                   </td>
-                  <td className="px-4 py-2.5 text-[13px] text-muted-foreground">
+                  <td className="px-4 py-3 text-[13px] text-muted-foreground">
                     {/* La note attend son barème : le premier sortait toutes les fiches
                         à dix sur dix. La colonne reste, pour dire ce qui manque encore. */}
                     {(p.reliability ?? null) === null ? "—" : `${p.reliability}/10`}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
+                  <td className="whitespace-nowrap px-4 py-3">
                     {/* Une fiche non approfondie n'a ni dossier commercial ni effectif :
                         c'est ce qu'on regarde avant de décider par où commencer. */}
                     {approfondissements.has(p.id) ? (

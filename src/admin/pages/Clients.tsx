@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import { devisRepo } from "../espace/devisRepo";
 import { euro, frDate } from "../lib/format";
-import { Card } from "../components/ui";
+import { Card, PageHeader } from "../components/ui";
+import { BarreListe, BTN_SECONDAIRE, Erreur, Indicateur, LISTE_TABLE, LISTE_TR_TETE, Recherche, Vues } from "../components/gabarit";
 import { cn } from "@/lib/utils";
 
 interface Ligne {
@@ -181,7 +182,7 @@ export default function Clients() {
     setOuverts((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const Th = ({ cle, children, right }: { cle: TriCle; children: React.ReactNode; right?: boolean }) => (
-    <th className={cn("px-4 py-3", right && "text-right")}>
+    <th scope="col" className={cn("px-4 py-3 font-bold", right && "text-right")}>
       <button type="button" onClick={() => basculer(cle)}
         className={cn("inline-flex items-center gap-1 uppercase tracking-[0.05em] transition-colors hover:text-avisdoc-ink", right && "flex-row-reverse")}>
         {children}
@@ -200,13 +201,10 @@ export default function Clients() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-[22px] font-bold text-avisdoc-ink">Facturation</h1>
-          <p className="text-[12.5px] text-muted-foreground">
-            Données Qonto — facturation par année et devis en cours. Montants HT.
-          </p>
-        </div>
+      <PageHeader
+        title="Facturation"
+        subtitle="Données Qonto — facturation par année et devis en cours. Montants HT."
+        action={
         <div className="flex items-center gap-2">
           {/* Bascule FY / YTD */}
           <div className="flex overflow-hidden rounded-full border border-border">
@@ -214,7 +212,7 @@ export default function Clients() {
               <button key={m} type="button" onClick={() => setMode(m)}
                 title={m === "FY" ? "Année complète" : `Cumul au ${frDate(new Date().toISOString().slice(0, 10))} de chaque année`}
                 className={cn(
-                  "px-3.5 py-2 text-[12px] font-bold transition-colors",
+                  "h-9 px-3.5 text-[12px] font-bold transition-colors",
                   mode === m ? "bg-avisdoc-ink text-white" : "bg-card text-muted-foreground hover:text-avisdoc-ink",
                 )}>
                 {m}
@@ -222,56 +220,46 @@ export default function Clients() {
             ))}
           </div>
           <button type="button" onClick={charger} disabled={busy}
-            className="hub-btn-outline inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-border px-4 py-2 text-[12.5px] font-bold text-avisdoc-ink transition-colors disabled:opacity-40">
+            className={BTN_SECONDAIRE}>
             <RefreshCw className={cn("size-3.5", busy && "animate-spin")} /> Actualiser
           </button>
         </div>
-      </div>
+        }
+      />
 
       {err && (
-        <p className="break-words rounded-xl border border-orange-400/40 bg-orange-50 px-3.5 py-2 text-[12px] text-orange-700">
-          Qonto indisponible : {err}
-        </p>
+        <Erreur className="break-words">Qonto indisponible : {err}</Erreur>
       )}
 
       {/* Totaux (sur la sélection filtrée) */}
       {clients && clients.length > 0 && (
-        <div className="flex flex-wrap gap-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {annees.slice(0, 2).map((a) => (
-            <Card key={a} className="min-w-[170px] flex-1 p-4">
-              <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
-                Facturé {a} HT{mode === "YTD" ? " · YTD" : ""}
-              </div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-display text-[24px] font-bold text-avisdoc-ink">{euro(Math.round(totalAnnee(a)))}</span>
-                {a === anneeN && evolution != null && (
-                  <span className={cn(
-                    "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold",
-                    evolution >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700",
-                  )}>
+            <Indicateur key={a} carte
+                titre={`Facturé ${a} HT${mode === "YTD" ? " · YTD" : ""}`}
+                valeur={euro(Math.round(totalAnnee(a)))}
+                detail={a === anneeN && evolution != null ? (
+                  <span className={cn("inline-flex items-center gap-0.5 font-bold", evolution >= 0 ? "text-emerald-700" : "text-rose-700")}>
                     {evolution >= 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
                     {evolution >= 0 ? "+" : ""}{evolution.toFixed(0)} % vs {anneeN1}
                   </span>
-                )}
-              </div>
-            </Card>
+                ) : a === anneeN1 ? "Année précédente" : undefined}
+              />
           ))}
-          <Card className="min-w-[170px] flex-1 p-4">
-            <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Devis en cours</div>
-            <div className="mt-1 font-display text-[24px] font-bold text-avisdoc-coral">{euro(Math.round(totalDevis))}</div>
-          </Card>
-          <Card className="min-w-[170px] flex-1 p-4">
-            <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">En attente de paiement (HT)</div>
-            <div className="mt-1 font-display text-[24px] font-bold text-amber-600">{euro(Math.round(enAttente.total))}</div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {enAttente.n} facture{enAttente.n > 1 ? "s" : ""}
-              {enAttente.nRetard > 0 && (
-                <span className="font-semibold text-rose-600">
-                  {" · "}{enAttente.nRetard} en retard ({euro(Math.round(enAttente.retard))})
-                </span>
-              )}
-            </div>
-          </Card>
+          <Indicateur carte titre="Devis en cours" valeur={<span className="text-avisdoc-coral">{euro(Math.round(totalDevis))}</span>} />
+            <Indicateur
+              carte
+              titre="En attente de paiement (HT)"
+              valeur={<span className="text-amber-600">{euro(Math.round(enAttente.total))}</span>}
+              detail={<>
+                {enAttente.n} facture{enAttente.n > 1 ? "s" : ""}
+                {enAttente.nRetard > 0 && (
+                  <span className="font-semibold text-rose-600">
+                    {" · "}{enAttente.nRetard} en retard ({euro(Math.round(enAttente.retard))})
+                  </span>
+                )}
+              </>}
+            />
         </div>
       )}
 
@@ -281,41 +269,28 @@ export default function Clients() {
       )}
 
       {/* Filtres */}
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className="hub-input w-full max-w-[280px] rounded-full border border-border bg-card px-4 py-2 text-[13px] outline-none transition-colors focus:border-avisdoc-teal"
-          placeholder="Rechercher (nom, SIREN, e-mail)…"
-          value={recherche}
-          onChange={(e) => setRecherche(e.target.value)}
-        />
-        {filtres.map((f) => (
-          <button key={f.key} type="button" onClick={() => setFiltre(f.key)}
-            className={cn(
-              "rounded-full border px-3.5 py-1.5 text-[12px] font-bold transition-colors",
-              filtre === f.key
-                ? "border-transparent bg-avisdoc-ink text-white"
-                : "border-border bg-card text-muted-foreground hover:border-avisdoc-ink",
-            )}>
-            {f.label}
-          </button>
-        ))}
+      <BarreListe>
+        <div className="flex flex-wrap items-center gap-2">
+        <Vues<typeof filtre> vues={filtres} active={filtre} onChange={setFiltre} />
         {/* Sélection active issue du graphique */}
         {selGraph && (
           <button type="button" onClick={() => setSelGraph(null)}
-            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-bold text-white transition-opacity hover:opacity-85"
+            className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold text-white transition-opacity hover:opacity-85"
             style={{ background: selGraph.serie === "facture" ? C_FACT : C_DEVIS }}>
             {selGraph.serie === "facture" ? "Facturé" : "Devisé"}
             {selGraph.mois != null ? ` ${MOIS[selGraph.mois]}` : ""} {selGraph.annee}
             <span aria-hidden>×</span>
           </button>
         )}
-      </div>
+        </div>
+        <Recherche value={recherche} onChange={setRecherche} label="Rechercher un client" placeholder="Rechercher (nom, SIREN, e-mail)…" />
+      </BarreListe>
 
       <Card className="overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
+        <table className={cn(LISTE_TABLE, "text-left text-[13px]")}>
           <thead>
-            <tr className="border-b border-border text-[11px] font-bold text-muted-foreground">
-              <th className="w-8 px-3 py-3" />
+            <tr className={LISTE_TR_TETE}>
+              <th className="w-8 py-3 pl-5 pr-1" />
               <Th cle="name">Client</Th>
               {annees.map((a) => (
                 <Th key={a} cle={`annee:${a}`} right>Facturé {a} HT{mode === "YTD" ? " · YTD" : ""}</Th>
@@ -330,10 +305,10 @@ export default function Clients() {
               return (
                 <FragmentRow key={c.id}>
                   <tr
-                    className={cn("cursor-pointer border-b border-border/60 transition-colors hover:bg-sky-50/50", ouvert && "bg-sky-50/40")}
+                    className={cn("cursor-pointer border-b border-border/60 transition-colors hover:bg-muted/30", ouvert && "bg-muted/30")}
                     onClick={() => deplier(c.id)}
                   >
-                    <td className="px-3 py-3">
+                    <td className="py-3 pl-5 pr-1">
                       <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", ouvert && "rotate-180")} />
                     </td>
                     <td className="px-4 py-3">
@@ -372,14 +347,14 @@ export default function Clients() {
             })}
             {clients && lignes.length === 0 && (
               <tr>
-                <td colSpan={annees.length + 3} className="px-5 py-8 text-center text-muted-foreground">
+                <td colSpan={annees.length + 3} className="px-5 py-10 text-center text-sm text-muted-foreground">
                   {clients.length === 0 ? "Aucun client dans Qonto." : "Aucun client ne correspond aux filtres."}
                 </td>
               </tr>
             )}
             {!clients && !err && (
               <tr>
-                <td colSpan={annees.length + 3} className="px-5 py-8 text-center text-muted-foreground">
+                <td colSpan={annees.length + 3} className="px-5 py-10 text-center text-sm text-muted-foreground">
                   Chargement des données Qonto…
                 </td>
               </tr>

@@ -7,7 +7,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge, Card, SectionLabel } from "./ui";
 
@@ -301,15 +301,17 @@ export function Info({ k, v }: { k: string; v?: ReactNode }) {
 }
 
 /** Indicateur chiffré, avec barre de progression facultative. */
-export function Indicateur({ titre, valeur, progression, detail, alerte = false }: {
+export function Indicateur({ titre, valeur, progression, detail, alerte = false, carte = false }: {
   titre: string;
   valeur: ReactNode;
   progression?: number;
   detail?: ReactNode;
   alerte?: boolean;
+  /** Posé directement sur la page (et non dans une section) : fond de carte et ombre. */
+  carte?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+    <div className={cn("flex flex-col gap-2 border border-border p-4", carte ? "rounded-2xl bg-card shadow-soft" : "rounded-xl")}>
       <span className="text-[12px] font-semibold text-muted-foreground">{titre}</span>
       <span className={cn("text-[20px] font-bold", alerte && progression === undefined ? "text-avisdoc-coral" : "text-avisdoc-ink")}>{valeur}</span>
       {progression !== undefined && (
@@ -436,6 +438,44 @@ export function Vues<K extends string>({ vues, active, onChange }: {
       })}
     </div>
   );
+}
+
+/** Champ de recherche arrondi d'une page de liste. */
+export function Recherche({ value, onChange, placeholder, label, className }: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <label className={cn("relative w-full sm:w-72", className)}>
+      <span className="sr-only">{label}</span>
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="h-10 w-full rounded-full border border-border bg-card pl-9 pr-4 text-[13px] outline-none focus:border-avisdoc-teal"
+      />
+    </label>
+  );
+}
+
+/** Barre au-dessus d'une liste : vues à gauche, recherche et options à droite. */
+export function BarreListe({ children }: { children: ReactNode }) {
+  return <div className="mb-4 flex flex-wrap items-center justify-between gap-3">{children}</div>;
+}
+
+/** Message centré sous un tableau de liste (vide, chargement). */
+export function EtatListe({ children }: { children: ReactNode }) {
+  return <div className="px-5 py-10 text-center text-sm text-muted-foreground">{children}</div>;
+}
+
+/** Bandeau d'erreur d'une page. */
+export function Erreur({ children, className }: { children: ReactNode; className?: string }) {
+  return <p role="alert" className={cn("rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700", className)}>{children}</p>;
 }
 
 export { Badge, Card, SectionLabel };
