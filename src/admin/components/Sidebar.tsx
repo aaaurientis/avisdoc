@@ -49,6 +49,7 @@ import {
   Tags,
   ClipboardList,
   MapPinned,
+  Flame,
   HeartPulse,
   UserSearch,
 } from "lucide-react";
@@ -158,6 +159,7 @@ const MENU: Entree[] = [
     { to: "/journees/calendrier", label: "Journées", icon: CalendarDays },
     { to: "/journees/carte", label: "Carte", icon: MapPinned },
     { to: "/journees/expertises", label: "Expertises", icon: ClipboardList },
+    { to: "/journees/risque", label: "Zones à risque", icon: Flame },
   ] },
   { module: "clients", label: "Clients", icon: Briefcase, enfants: [
     { to: "/espace-clients", label: "Espaces clients", icon: Globe },

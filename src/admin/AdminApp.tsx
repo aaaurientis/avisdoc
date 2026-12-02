@@ -31,6 +31,7 @@ import JourneesStatistiques from "./pages/journees/Statistiques";
 import JourneesCalendrier from "./pages/journees/Calendrier";
 import JourneesExpertises from "./pages/journees/Expertises";
 import JourneesCarte from "./pages/journees/Carte";
+import JourneesRisque from "./pages/journees/Risque";
 import JourneesRapport from "./pages/journees/Rapport";
 import InfirmiereFiche from "./pages/infirmieres/Fiche";
 import Settings from "./pages/Settings";
@@ -184,6 +185,7 @@ function Gate() {
           <Route path="/journees/calendrier" element={<Garde module="journee"><JourneesCalendrier /></Garde>} />
           <Route path="/journees/expertises" element={<Garde module="journee"><JourneesExpertises /></Garde>} />
           <Route path="/journees/carte" element={<Garde module="journee"><JourneesCarte /></Garde>} />
+          <Route path="/journees/risque" element={<Garde module="journee"><JourneesRisque /></Garde>} />
           <Route path="/documents" element={<Garde module="documents"><Documents /></Garde>} />
           <Route path="/requerants" element={<Garde module="sante"><Infirmieres /></Garde>} />
           <Route path="/requerants/:id" element={<Garde module="sante"><InfirmiereFiche /></Garde>} />
