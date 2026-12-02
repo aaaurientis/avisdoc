@@ -13,6 +13,8 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { creerYousign } from "../_shared/signature.ts";
 import { genererContratPdf, MODELE_VERSION, SIGN_FIELD } from "../_shared/contrat-pdf.ts";
+import { formationEnLigne } from "../_shared/formation-contenu.ts";
+import { quizEnLigne } from "../_shared/quiz.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -59,6 +61,17 @@ serve(async (req) => {
   if (!ins) return json({ error: "Inscription introuvable." }, 404);
   if (ins.etat !== "pret_a_signer") {
     return json({ error: "L'inscription doit être « prête à signer »." }, 409);
+  }
+
+  // Étapes « Formation » et « Quiz » : exigées dès que leur contenu est en ligne.
+  const etapes: string[] = [];
+  if (formationEnLigne() && !ins.formation_terminee_le) etapes.push("formation non terminée");
+  if (quizEnLigne() && !ins.quiz_reussi_le) etapes.push("quiz non réussi");
+  if (etapes.length) {
+    await admin.from("req_historique").insert({
+      inscription_id: ins.id, acteur: adminEmail, action: "contrat_bloque", detail: { manquants: etapes.join(", ") },
+    });
+    return json({ error: `Contrat bloqué : ${etapes.join(" et ")} par le requérant.` }, 409);
   }
 
   // Champs du contrat préremplis depuis les informations de l'inscription.

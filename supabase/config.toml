@@ -158,3 +158,11 @@ verify_jwt = false
 
 [functions.mcp-cles]
 verify_jwt = true
+
+# Espace du requérant connecté (formation, quiz, journées, compte rendu, facture).
+[functions.requerant-espace]
+verify_jwt = true
+
+# Rappels planifiés « compte rendu de journée à remplir » — secret partagé (x-secret).
+[functions.req-rappels-journees]
+verify_jwt = false

@@ -41,6 +41,14 @@ function toInscription(r: any): ReqInscription {
     rcpAssureur: r.rcp_assureur ?? null,
     rcpPolice: r.rcp_police ?? null,
     rcpDateFin: r.rcp_date_fin ?? null,
+    formationVideoCouverture: r.formation_video_couverture ?? 0,
+    formationVideoVueLe: r.formation_video_vue_le ?? null,
+    formationPdfsVus: r.formation_pdfs_vus ?? {},
+    formationTermineeLe: r.formation_terminee_le ?? null,
+    quizScore: r.quiz_score ?? null,
+    quizTotal: r.quiz_total ?? null,
+    quizTentatives: r.quiz_tentatives ?? 0,
+    quizReussiLe: r.quiz_reussi_le ?? null,
   };
 }
 
@@ -126,13 +134,17 @@ export const reqRepo = {
 
   /** Dossier complet d'une inscription (fiche A2). */
   async dossier(id: string): Promise<ReqDossier> {
-    const [insRes, pieceRes, contratRes, histRes] = await Promise.all([
+    const [insRes, pieceRes, contratRes, histRes, journeesRes, quizRes] = await Promise.all([
       sb.from("req_inscriptions").select("*").eq("id", id).maybeSingle(),
       sb.from("req_pieces").select("*").eq("inscription_id", id)
         .order("type", { ascending: true }).order("version", { ascending: false }),
       sb.from("req_contrats").select("*").eq("inscription_id", id)
         .order("envoye_le", { ascending: false }),
       sb.from("req_historique").select("*").eq("inscription_id", id)
+        .order("at", { ascending: false }),
+      // Tables de l'espace requérant (migration 0100) : vides tant qu'elle n'est pas appliquée.
+      sb.from("req_journees").select("*").eq("inscription_id", id).order("date", { ascending: false }),
+      sb.from("req_quiz_tentatives").select("id, at, score, total, reussi").eq("inscription_id", id)
         .order("at", { ascending: false }),
     ]);
     if (insRes.error) throw insRes.error;
@@ -142,6 +154,18 @@ export const reqRepo = {
       pieces: (pieceRes.data ?? []).map(toPiece),
       contrats: (contratRes.data ?? []).map(toContrat),
       historique: (histRes.data ?? []).map(toHist),
+      journees: (journeesRes.data ?? []).map((r: any) => ({
+        id: r.id,
+        date: r.date,
+        client: r.client ?? null,
+        lieu: r.lieu ?? null,
+        facturePath: r.facture_path ?? null,
+        factureDeposeeLe: r.facture_deposee_le ?? null,
+        cr: r.cr ?? null,
+        crLe: r.cr_le ?? null,
+        crRappels: r.cr_rappels ?? 0,
+      })),
+      quiz: (quizRes.data ?? []).map((r: any) => ({ id: r.id, at: r.at, score: r.score, total: r.total, reussi: !!r.reussi })),
     };
   },
 
@@ -255,6 +279,12 @@ export const reqRepo = {
       })
       .eq("id", id);
     if (error) throw error;
+  },
+
+  /** URL signée pour consulter une facture de journée (bucket req-factures). */
+  async factureUrl(path: string): Promise<string | null> {
+    const { data } = await sb.storage.from("req-factures").createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
   },
 
   /** URL signée pour télécharger un contrat signé archivé (bucket req-contrats). */

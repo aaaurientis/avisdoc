@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Mail, Trash2, UserPlus, XCircle } from "lucide-react";
+import { Ban, List, Mail, Map as MapIcon, Trash2, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ReqInscription } from "../req/types";
 import { ETAT_BADGE, ETAT_LABEL, ETATS_A_TRAITER } from "../req/types";
@@ -10,10 +10,11 @@ import { Badge, Card, PageHeader } from "../components/ui";
 import { cn } from "@/lib/utils";
 import { confirmer } from "../components/Confirmation";
 import InviterModal from "./infirmieres/InviterModal";
+import RequerantsCarte from "./infirmieres/RequerantsCarte";
 import ActionModal, { type ActionMotif } from "./infirmieres/ActionModal";
 import { actionsPossibles } from "../req/types";
 
-const COLS = "minmax(160px,2fr) 120px 150px 150px 230px";
+const COLS = "minmax(160px,2fr) 115px 140px 150px max-content";
 
 type Vue = "toutes" | "a_traiter" | "echeances" | "suspendues";
 const VUES: { key: Vue; label: string }[] = [
@@ -23,7 +24,7 @@ const VUES: { key: Vue; label: string }[] = [
   { key: "suspendues", label: "Suspendues" },
 ];
 
-const BTN = "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-[filter] hover:brightness-95 disabled:opacity-40";
+const BTN = "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-[filter] hover:brightness-95 disabled:opacity-40";
 
 function joursAvant(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -34,6 +35,7 @@ export default function Infirmieres() {
   const [items, setItems] = useState<ReqInscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [vue, setVue] = useState<Vue>("toutes");
+  const [affichage, setAffichage] = useState<"liste" | "carte">("liste");
   const [showInvite, setShowInvite] = useState(false);
   const [action, setAction] = useState<{ ins: ReqInscription; action: ActionMotif } | null>(null);
   const [occupe, setOccupe] = useState<string | null>(null); // id de la ligne en cours d'action
@@ -132,7 +134,7 @@ export default function Infirmieres() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {VUES.map((v) => {
           const on = vue === v.key;
           return (
@@ -154,10 +156,30 @@ export default function Infirmieres() {
             </button>
           );
         })}
+        <div className="ml-auto flex gap-1 rounded-full border border-border bg-card p-1 text-[13px] font-semibold">
+          {([["liste", "Liste", List], ["carte", "Carte", MapIcon]] as const).map(([cle, label, Icone]) => (
+            <button
+              key={cle}
+              type="button"
+              onClick={() => setAffichage(cle)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-colors",
+                affichage === cle ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink",
+              )}
+            >
+              <Icone className="size-3.5" /> {label}
+            </button>
+          ))}
+        </div>
       </div>
 
+      {affichage === "carte" ? (
+        <Card className="overflow-hidden">
+          <RequerantsCarte items={rows} />
+        </Card>
+      ) : (
       <Card className="overflow-x-auto">
-        <div style={{ minWidth: 860 }}>
+        <div style={{ minWidth: 960 }}>
           <div
             className="grid gap-2.5 border-b border-border/60 px-5 py-3 text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground"
             style={{ gridTemplateColumns: COLS }}
@@ -199,7 +221,7 @@ export default function Infirmieres() {
                   {j != null && j <= 30 && j >= 0 && ` · J-${j}`}
                   {j != null && j < 0 && " · échue"}
                 </div>
-                <div className="flex flex-wrap justify-end gap-1">
+                <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
                   {possible.renvoyer && (
                     <button type="button" disabled={busy} onClick={() => void renvoyer(i)} title="Renvoyer le lien de connexion par e-mail" className={cn(BTN, "bg-muted text-avisdoc-ink")}>
                       <Mail className="size-3" /> Renvoyer
@@ -238,6 +260,7 @@ export default function Infirmieres() {
           )}
         </div>
       </Card>
+      )}
 
       {action && (
         <ActionModal
