@@ -44,7 +44,7 @@ export function useEspaceClient(clientId: string) {
         espaceRepo.users(clientId), espaceRepo.docs(clientId), espaceRepo.jobs(clientId),
       ]);
       setInfo(i); setDomaines(d); setUsers(u); setDocs(dc); setJobs(j);
-    } catch (e: any) { setErr(e?.message ?? String(e)); }
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setCharge(true); }
   }, [clientId]);
   useEffect(() => { void recharger(); }, [recharger]);
@@ -54,7 +54,7 @@ export function useEspaceClient(clientId: string) {
   async function agir(fn: () => Promise<void>, ok?: string) {
     setBusy(true); setErr(null); setMsg(null);
     try { await fn(); if (ok) setMsg(ok); await recharger(); }
-    catch (e: any) { setErr(e?.message ?? String(e)); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
 
