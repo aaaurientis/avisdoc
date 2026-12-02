@@ -19,14 +19,6 @@ verify_jwt = true
 [functions.supprimer-client]
 verify_jwt = true
 
-# Réservation publique de créneaux (sans compte) — le jeton de la journée fait foi.
-[functions.rdv]
-verify_jwt = false
-
-# Rappels de RDV par e-mail (cron) — protégée par un secret partagé (x-secret).
-[functions.rdv-rappels]
-verify_jwt = false
-
 # Rappels des actions programmées sur les fiches (cron) — protégée par un secret
 # tiré dans la base (admin_secrets_internes, migration 0069).
 [functions.rappels-actions]
