@@ -16,7 +16,7 @@ import { geocodeBAN } from "../lib/geo";
 import { typesDe } from "../lib/ui-tokens";
 import { supabaseAdmin } from "../data/supabaseAdmin";
 import { useAdminData } from "../data/AdminDataContext";
-import { Card, PageHeader } from "../components/ui";
+import { Card, PageHeader, SectionLabel } from "../components/ui";
 import ContactsMap from "./contacts/ContactsMap";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -137,19 +137,20 @@ export default function ContactsDashboard() {
     <div>
       <PageHeader title="Contacts médicaux" subtitle="Vue d'ensemble du réseau AvisDoc" />
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
         {tuiles.map((t) => {
           const Icon = t.icon;
           return (
             <Link key={t.to} to={t.to}>
-              <Card className="group flex flex-col gap-2 p-5 transition-shadow hover:shadow-soft">
-                <div className="flex items-center justify-between">
-                  <Icon className={`size-6 ${t.accent}`} strokeWidth={1.9} />
-                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              <Card className="group flex flex-col gap-2 p-5 transition-colors hover:border-avisdoc-teal">
+                <div className="flex items-center justify-between gap-2">
+                  <SectionLabel className="inline-flex items-center gap-1.5">
+                    <Icon className={`size-3.5 ${t.accent}`} strokeWidth={2.2} /> {t.label}
+                  </SectionLabel>
+                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-avisdoc-teal" />
                 </div>
-                <div className="mt-1 text-3xl font-bold text-avisdoc-ink">{t.valeur}</div>
-                <div className="text-[13.5px] font-semibold text-avisdoc-ink">{t.label}</div>
-                <div className="text-[12px] text-muted-foreground">{t.detail}</div>
+                <div className="text-[30px] font-bold leading-none text-avisdoc-ink">{t.valeur}</div>
+                <div className="text-[12.5px] text-muted-foreground">{t.detail}</div>
               </Card>
             </Link>
           );
