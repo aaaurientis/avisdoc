@@ -1,6 +1,6 @@
 // Éléments partagés par les pages Journée (Statistiques, Calendrier) et l'encart du tableau de bord.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronRight, ClipboardList, Download, Loader2, RefreshCw } from "lucide-react";
+import { Car, Check, ChevronRight, ClipboardList, Download, Loader2, RefreshCw } from "lucide-react";
 import { Card, Modal, PageHeader } from "../../components/ui";
 import { chargerJournees, choisirExtraction, useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
 import { useAuth } from "../../auth/AuthContext";
@@ -9,7 +9,7 @@ import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, etatDe, man
 import { cleJournee } from "../../lib/expertises";
 import { exigences } from "../../lib/typologies";
 import ExpertisesJournee, { useAvisDeLaJournee } from "./ExpertisesJournee";
-import { DermatosProches } from "./DermatosProches";
+import { cleLieu, DermatosProches, duree, useLieuxDermatos } from "./DermatosProches";
 import { toast } from "sonner";
 import { FormulaireFiche, VueFiche } from "../../components/FicheLogistique";
 import { chargerGoogle } from "../../lib/googleMaps";
@@ -178,6 +178,9 @@ export function LigneJournee({
   const { avis } = useAvisDeLaJournee(j);
   const fiches = useFichesLogistiques();
   const fiche = fiches.get(cleDe(j))?.fiche ?? null;
+  // Accès au dermatologue le plus proche (calculé sur Statistiques › Journées ou dans le détail).
+  const { lieux } = useLieuxDermatos();
+  const acces = lieux?.get(cleLieu(String(fiche?.adresse || j.lieu || "")));
   return (
     <div className="border-b border-border last:border-b-0">
       <button type="button" onClick={basculer}
@@ -204,6 +207,18 @@ export function LigneJournee({
             {j.lieu || "lieu non renseigné"} · {j.requis || "requis non renseigné"}
           </span>
         </span>
+        {acces?.premier_min != null && (
+          <span
+            title={`Dermatologue le plus proche : ${duree(acces.premier_min)} en voiture, ${Math.round(acces.premier_km ?? 0)} km${acces.moyenne_km != null ? ` · 5 plus proches : ${Math.round(acces.moyenne_km)} km en moyenne` : ""}${acces.estime ? " (estimé)" : ""}`}
+            className={cn(
+              "hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold md:inline-flex",
+              acces.premier_min >= 60 ? "bg-avisdoc-coral-soft text-avisdoc-ink" : "bg-muted text-avisdoc-ink",
+            )}
+          >
+            <Car className="size-3.5 text-muted-foreground" />
+            {acces.estime ? "≈ " : ""}{duree(acces.premier_min)} · {Math.round(acces.premier_km ?? 0)} km
+          </span>
+        )}
         {avis.length > 0 && (
           <span className="hidden shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11.5px] font-semibold text-avisdoc-ink md:inline">
             {avis.length} avis
