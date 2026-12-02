@@ -19,6 +19,7 @@ import Formation from "./Formation";
 import Quiz from "./Quiz";
 import Journees from "./Journees";
 import Documents from "./Documents";
+import { nbDocumentsAActualiser } from "../lib/documents";
 
 // Parcours : constitution du dossier (4 documents + infos + RCP) →
 // soumission → validation par l'équipe → contrat → actif.
@@ -53,6 +54,8 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [onglet, setOnglet] = useState<Onglet | null>(null);
+  // Bulle de l'onglet « Mes journées » : nombre de journées à venir (aujourd'hui compris).
+  const [nbJourneesAVenir, setNbJourneesAVenir] = useState<number | null>(null);
   // Champs saisis avec le fichier : date de l'attestation URSSAF, année de l'attestation Ordre.
   const [dateUrssaf, setDateUrssaf] = useState("");
   const [anneeOrdre, setAnneeOrdre] = useState(ANNEE_EN_COURS);
@@ -70,6 +73,19 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
   useEffect(() => {
     void recharger();
   }, [recharger]);
+
+  // Journées à venir (pour la bulle de l'onglet), dès que l'onglet est proposé.
+  const etatIns = dossier?.inscription.etat;
+  const avecJournees = !!etatIns && !["invitee", "a_completer", "refusee", "resiliee", "abandonnee"].includes(etatIns);
+  useEffect(() => {
+    if (!avecJournees) return;
+    let annule = false;
+    portalRepo
+      .journees()
+      .then((d) => { if (!annule) setNbJourneesAVenir(d.journees.filter((j) => j.date >= d.aujourdhui).length); })
+      .catch(() => undefined);
+    return () => { annule = true; };
+  }, [avecJournees]);
 
   const envoyer = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -167,7 +183,12 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
         <h1 className="font-display text-xl font-semibold text-avisdoc-ink">{i.prenom} {i.nom}</h1>
       </div>
 
-      {ongletsVisibles.length > 1 && (
+      {ongletsVisibles.length > 1 && (() => {
+        const bulle: Partial<Record<Onglet, { n: number; titre: string }>> = {
+          journees: { n: nbJourneesAVenir ?? 0, titre: "journée(s) à venir" },
+          documents: { n: nbDocumentsAActualiser(pieces), titre: "document(s) à actualiser" },
+        };
+        return (
         <div className="mt-5 flex gap-1 rounded-full border border-border bg-card p-1 text-[13px] font-semibold">
           {ongletsVisibles.map((o) => (
             <button
@@ -176,11 +197,25 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
               onClick={() => setOnglet(o)}
               className={cn("flex-1 rounded-full px-3 py-2 transition-colors", ongletActif === o ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink")}
             >
-              {ONGLET_LABEL[o]}
+              <span className="inline-flex items-center justify-center gap-1.5">
+                {ONGLET_LABEL[o]}
+                {(bulle[o]?.n ?? 0) > 0 && (
+                  <span
+                    title={`${bulle[o]!.n} ${bulle[o]!.titre}`}
+                    className={cn(
+                      "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none",
+                      o === "documents" ? "bg-avisdoc-coral text-white" : ongletActif === o ? "bg-white text-avisdoc-ink" : "bg-avisdoc-teal text-white",
+                    )}
+                  >
+                    {bulle[o]!.n}
+                  </span>
+                )}
+              </span>
             </button>
           ))}
         </div>
-      )}
+        );
+      })()}
 
       {ongletActif === "journees" && <div className="mt-6"><Journees /></div>}
 

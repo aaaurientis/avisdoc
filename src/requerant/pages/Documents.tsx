@@ -16,10 +16,7 @@ import { finUrssaf, problemeDateUrssaf } from "../../../supabase/functions/_shar
 
 type Extra = { anneeInscription?: number; dateAttestation?: string };
 
-type TypeSuivi = "rcp" | "urssaf" | "ordre";
-
-const SEUIL = 30;
-const joursAvant = (iso: string) => Math.round((new Date(`${iso}T12:00:00`).getTime() - Date.now()) / 86_400_000);
+import { etatDocument, type TypeSuivi } from "../lib/documents";
 
 function Ligne({ type, piece, busy, onFile }: {
   type: TypeSuivi;
@@ -37,13 +34,7 @@ function Ligne({ type, piece, busy, onFile }: {
     const suivante = (piece?.anneeInscription ?? 0) + 1;
     return choix.includes(suivante) ? suivante : choix[1];
   });
-  const j = piece?.dateFin ? joursAvant(piece.dateFin) : null;
-  const expiree = piece?.etat === "expiree" || (j != null && j < 0);
-  const bientot = !expiree && piece?.etat === "validee" && j != null && j <= SEUIL;
-  const enAttente = piece?.etat === "deposee";
-  const refusee = piece?.etat === "refusee";
-  const manquante = !piece || piece.etat === "remplacee";
-  const aDeposer = expiree || bientot || refusee || manquante;
+  const { j, expiree, bientot, enAttente, refusee, manquante, aDeposer } = etatDocument(piece);
 
   return (
     <div className={cn("rounded-2xl border bg-card p-4 shadow-soft", expiree || refusee ? "border-rose-200" : bientot ? "border-amber-200" : "border-border")}>
