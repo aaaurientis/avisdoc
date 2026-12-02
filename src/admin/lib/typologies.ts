@@ -92,3 +92,77 @@ export function typologieDuClient(nomExtraction: string, affectations: Affectati
   const t = r && typologies.find((x) => x.id === r.affectation.typologie_id);
   return t ?? typologies.find((x) => x.par_defaut) ?? null;
 }
+
+/**
+ * Journées historiques : le suivi tenu à la main note « Groupama » comme client et le payeur dans
+ * une colonne à part (client_precision : Nièvre, Cher, Nexson…). La précision donne le nom du
+ * client Qonto ; sans précision reconnue, le client par défaut du nom (Groupama → Cher).
+ */
+const PRECISIONS: { client: string; mots: string[]; qonto: string }[] = [
+  { client: "groupama", mots: ["nievre", "58", "nevers"], qonto: "Groupama Rhône-Alpes-Auvergne" },
+  { client: "groupama", mots: ["cher", "18", "bourges"], qonto: "FED DEPART CAISSES LOCALES ASSUR DU CHER" },
+  { client: "groupama", mots: ["nexson"], qonto: "NEXSON GROUP - INDUSTRY" },
+  { client: "groupama", mots: ["loire", "42"], qonto: "FEDERATION GROUPAMA RHONE ALPES AUVERGNE DE LA LOIRE" },
+  { client: "groupama", mots: ["savoie", "73"], qonto: "FEDERATION GROUPAMA RHONE ALPES AUVERGNE DE SAVOIE" },
+];
+
+/** Noms courts du suivi → client Qonto, quelle que soit la précision (validé le 2026-12-02). */
+const RENOMMAGES: Record<string, string> = {
+  ipsen: "IPSEN Paris",
+  extreme: "EXTREME AGENCY",
+  vinci: "EUROVIA BRETAGNE",
+};
+
+/**
+ * « Groupama » sans précision reconnue : la fédération du Cher, mais seulement dans un département
+ * où cette caisse a déjà des journées réellement saisies dans la plateforme (validé le 2026-12-02).
+ * Ailleurs : non rapproché.
+ */
+const PAR_DEFAUT: Record<string, string> = {
+  groupama: "FED DEPART CAISSES LOCALES ASSUR DU CHER",
+};
+
+/** Le département d'un lieu, lu dans son code postal (« 18000 Bourges » → « 18 », « 97411 » → « 974 »). */
+export function departementDe(lieu: string | null | undefined): string | null {
+  const cp = (lieu ?? "").match(/\b(\d{5})\b/)?.[1];
+  if (!cp) return null;
+  if (cp.startsWith("97") || cp.startsWith("98")) return cp.slice(0, 3);
+  if (cp.startsWith("20")) return "20"; // Corse : 2A et 2B partagent les codes 20xxx
+  return cp.slice(0, 2);
+}
+
+/** Départements où chaque client (nom normalisé) a déjà tenu des journées. */
+export type DepartementsActifs = Map<string, Set<string>>;
+
+export function departementsActifs(journees: { client: string; lieu: string }[]): DepartementsActifs {
+  const m: DepartementsActifs = new Map();
+  for (const j of journees) {
+    const d = departementDe(j.lieu);
+    if (!d) continue;
+    const c = normaliserNom(j.client);
+    m.set(c, (m.get(c) ?? new Set()).add(d));
+  }
+  return m;
+}
+
+/** Le payeur lu dans la précision seulement (sans client par défaut) ; null si rien de sûr. */
+export function clientDeLaPrecision(client: string, precision: string | null | undefined): string | null {
+  const c = normaliserNom(client);
+  if (RENOMMAGES[c]) return RENOMMAGES[c];
+  const mots = new Set(normaliserNom(precision ?? "").split(" ").filter(Boolean));
+  const trouves = PRECISIONS.filter((p) => p.client === c && p.mots.some((m) => mots.has(m)));
+  return trouves.length === 1 ? trouves[0].qonto : null;
+}
+
+export function clientHistorique(
+  client: string,
+  precision: string | null | undefined,
+  departement: string | null = null,
+  actifs: DepartementsActifs = new Map(),
+): string {
+  const sur = clientDeLaPrecision(client, precision);
+  if (sur) return sur;
+  // Sans précision reconnue : le client par défaut, s'il a déjà tenu des journées dans ce département.
+  const defaut = PAR_DEFAUT[normaliserNom(client)];
+  return defaut && departement && actifs.get(normaliserNom(defaut))?.has(departement) ? defaut : client;
+}

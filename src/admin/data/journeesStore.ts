@@ -9,7 +9,7 @@ import { affichageStats, requisMasque } from "../lib/masquage";
 
 import { useMemo, useSyncExternalStore } from "react";
 import { ajouterHistorique, lireExtraction, type Extraction, type FichierS3, type JourneeDepistage, type LigneHistorique } from "../lib/journees";
-import { reglesDe, typologieDuClient, type Affectation, type Regles, type Typologie } from "../lib/typologies";
+import { rapprocher, reglesDe, typologieDuClient, type Affectation, type Rapprochement, type Regles, type Typologie } from "../lib/typologies";
 import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
 import { indexerHistorique, lireExpertises, marquerHistorique, parJournee, type Expertise } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
@@ -128,8 +128,15 @@ export function useRegles() {
       if (!cache.has(client)) cache.set(client, typologieDuClient(client, affectations, typologies));
       return cache.get(client) ?? null;
     };
+    const rapprochements = new Map<string, Rapprochement>();
+    /** Le client Qonto rapproché d'un nom de l'extraction (null : non rapproché, typologie par défaut). */
+    const rapprochementDe = (client: string) => {
+      if (!rapprochements.has(client)) rapprochements.set(client, rapprocher(client, affectations));
+      return rapprochements.get(client) ?? null;
+    };
     return {
       typologieDe,
+      rapprochementDe,
       reglesDe: (j: JourneeDepistage): Regles => reglesDe(typologieDe(j.client)),
     };
   }, [typologies, affectations]);

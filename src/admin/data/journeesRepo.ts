@@ -205,7 +205,9 @@ export async function listerHistorique(): Promise<LigneHistorique[]> {
     supabaseAdmin.from("journees_historique").select(colonnes).order("date", { ascending: true });
   const base = "date, client, lieu, code_postal, requerant_nom, requerant_prenom, requis";
   // expertises_ids arrive avec la migration 0105 : sans elle, les journées s'affichent sans leurs expertises.
-  let { data, error } = await lire(`${base}, expertises_ids`);
+  // client_precision (migration 0104) : le payeur d'une journée « Groupama » (Nièvre, Cher, Nexson…).
+  let { data, error } = await lire(`${base}, client_precision, expertises_ids`);
+  if (error) ({ data, error } = await lire(`${base}, client_precision`));
   if (error) ({ data, error } = await lire(base));
   if (error) return [];
   return (data ?? []) as unknown as LigneHistorique[];
