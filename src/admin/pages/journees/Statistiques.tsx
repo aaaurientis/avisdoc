@@ -140,13 +140,13 @@ function Contenu() {
       ) : (
         <>
           <div className="mb-6 grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_380px]">
-            <Card className="p-[22px]">
-              <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Journées par mois</h2>
+            <Card className="p-5">
+              <h2 className="mb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Journées par mois</h2>
               <p className="mb-4 text-[12.5px] text-muted-foreground">Selon la date de la journée.</p>
               <BarresMois journees={journees} />
             </Card>
-            <Card className="p-[22px]">
-              <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Confirmation des journées à venir</h2>
+            <Card className="p-5">
+              <h2 className="mb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Confirmation des journées à venir</h2>
               <PreparationCarte journees={aVenir} />
             </Card>
           </div>
@@ -158,9 +158,9 @@ function Contenu() {
             <Contrats journees={journees} plage={plage} />
           </Card>
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-            <Card className="p-[22px]">
+            <Card className="p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Répartition</h2>
+                <h2 className="mb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Répartition</h2>
                 <select value={axe} onChange={(e) => setAxe(e.target.value as Axe)} className={selectCls} aria-label="Répartir par">
                   {AXES.map((a) => (
                     <option key={a.cle} value={a.cle}>

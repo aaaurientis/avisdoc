@@ -162,15 +162,15 @@ export default function Expertises() {
             <Card className="p-6 text-sm text-muted-foreground">Aucun avis pour ces filtres.</Card>
           ) : (
             <>
-              <Card className="mb-6 p-[22px]">
-                <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Avis par mois</h2>
+              <Card className="mb-6 p-5">
+                <h2 className="mb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Avis par mois</h2>
                 <p className="mb-4 text-[12.5px] text-muted-foreground">Selon la date d'envoi de la demande.</p>
                 <BarresMois liste={liste} />
               </Card>
 
               <div className="mb-6 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-                <Card className="p-[22px]">
-                  <h2 className="mb-4 font-display text-lg font-semibold text-avisdoc-ink">Recommandations</h2>
+                <Card className="p-5">
+                  <h2 className="mb-4 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Recommandations</h2>
                   {resultatsVisibles(rRes.total) ? (
                     <Barres parts={rRes.recommandations} total={rRes.total} />
                   ) : (
@@ -182,8 +182,8 @@ export default function Expertises() {
                     </p>
                   )}
                 </Card>
-                <Card className="p-[22px]">
-                  <h2 className="mb-1 font-display text-lg font-semibold text-avisdoc-ink">Délai de traitement</h2>
+                <Card className="p-5">
+                  <h2 className="mb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Délai de traitement</h2>
                   <p className="mb-4 text-[12.5px] text-muted-foreground">
                     De l'envoi à la réponse. Mesuré sur {nombre(r.delais.mesures)} avis ({pct(r.delais.mesures, r.total)} %) : l'export ne le donne que pour les avis récents.
                   </p>

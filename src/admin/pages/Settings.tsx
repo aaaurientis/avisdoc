@@ -72,8 +72,8 @@ export default function Settings() {
       {bloc === "statistiques" && <ReglagesStatistiques />}
       {bloc === "documents" && <>
 
-      <Card className="max-w-[680px] p-6">
-        <h2 className="font-display text-lg font-semibold text-avisdoc-ink">
+      <Card className="max-w-[680px] p-5">
+        <h2 className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">
           Arborescence des documents
         </h2>
         <p className="mb-4 mt-1 text-[13px] text-muted-foreground">
@@ -279,8 +279,8 @@ export default function Settings() {
       </Card>
 
       {/* Tags standardisés */}
-      <Card className="mt-6 max-w-[680px] p-6">
-        <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Tags standardisés</h2>
+      <Card className="mt-6 max-w-[680px] p-5">
+        <h2 className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Tags standardisés</h2>
         <p className="mb-4 mt-1 text-[13px] text-muted-foreground">
           Étiquettes transversales applicables à un document (en plus de sa
           catégorie). Un document peut en porter plusieurs.
