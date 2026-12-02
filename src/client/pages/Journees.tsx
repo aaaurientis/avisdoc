@@ -1,9 +1,12 @@
 // Espace client › Journées : le calendrier des journées de dépistage, les journées à venir
 // (avec leur fiche logistique à remplir) et les journées passées (avec leurs chiffres).
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, MapPin } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, MapPin } from "lucide-react";
 import { toast } from "sonner";
-import { Card, Modal, PageHeader, SectionLabel } from "../../admin/components/ui";
+import { Card, Modal, PageHeader } from "../../admin/components/ui";
+import {
+  Badge, BTN_SECONDAIRE, DeuxColonnes, Indicateur, ProchaineAction, Section, TEINTE, Vide,
+} from "../../admin/components/gabarit";
 import { FormulaireFiche } from "../../admin/components/FicheLogistique";
 import { cn } from "@/lib/utils";
 import { journeesRepo, type JourneeClient, type ListeJournees } from "../lib/journees";
@@ -15,6 +18,17 @@ const dateLongue = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const moisLong = (mois: string) =>
   new Date(`${mois}-15T12:00:00`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+const dateCourte = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+const jourSemaine = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+/** « aujourd'hui », « demain », « dans 12 jours ». */
+function dans(iso: string, aujourdhui: string): string {
+  const n = Math.round((Date.parse(`${iso}T12:00:00Z`) - Date.parse(`${aujourdhui}T12:00:00Z`)) / 86_400_000);
+  if (n <= 0) return "aujourd'hui";
+  if (n === 1) return "demain";
+  return `dans ${n} jours`;
+}
 const capitale = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function decalerMois(mois: string, n: number): string {
@@ -86,9 +100,17 @@ export function Journees({ clientNom }: { clientNom: string }) {
   };
 
   const nbFichesAFaire = aVenir.filter((j) => !ficheComplete(j.fiche)).length;
+  const prochaineAFaire = aVenir.find((j) => !ficheComplete(j.fiche));
+  const prochaine = aVenir[0];
+  const avisTotal = passees.reduce((n, j) => n + (j.stats?.avis ?? 0), 0);
+  const parMois = useMemo(() => {
+    const m = new Map<string, JourneeClient[]>();
+    for (const j of aVenir) m.set(j.date.slice(0, 7), [...(m.get(j.date.slice(0, 7)) ?? []), j]);
+    return [...m.entries()];
+  }, [aVenir]);
 
   return (
-    <div>
+    <div className="flex flex-col gap-5 [&>*:first-child]:mb-0">
       <PageHeader
         title="Journées de dépistage"
         subtitle={
@@ -99,7 +121,7 @@ export function Journees({ clientNom }: { clientNom: string }) {
       />
 
       {(erreur || donnees?.erreur) && (
-        <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800">{erreur ?? donnees?.erreur}</p>
+        <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800">{erreur ?? donnees?.erreur}</p>
       )}
 
       {donnees && !journees.length && !donnees.erreur && (
@@ -109,143 +131,153 @@ export function Journees({ clientNom }: { clientNom: string }) {
       )}
 
       {journees.length > 0 && (
-        <div className="flex flex-wrap items-start gap-5">
-          {/* Calendrier */}
-          <Card className="min-w-0 flex-[1_1_340px] p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <button type="button" onClick={() => setMois((m) => decalerMois(m, -1))} aria-label="Mois précédent" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
-                <ChevronLeft className="size-4" />
-              </button>
-              <div className="font-display text-[17px] font-semibold text-avisdoc-ink">{capitale(moisLong(mois))}</div>
-              <button type="button" onClick={() => setMois((m) => decalerMois(m, 1))} aria-label="Mois suivant" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
-                <ChevronRight className="size-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase text-muted-foreground">
-              {JOURS.map((j) => <div key={j} className="py-1">{j}</div>)}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {grille(mois).map((d, i) => {
-                if (!d) return <div key={`v${i}`} />;
-                const js = parJour.get(d);
-                const passe = d < aujourdhui;
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    disabled={!js}
-                    onClick={() => setJourChoisi((x) => (x === d ? null : d))}
-                    aria-label={js ? `${dateLongue(d)} : ${js.length} journée${js.length > 1 ? "s" : ""}` : undefined}
-                    className={cn(
-                      "aspect-square rounded-xl text-[13px] transition-colors",
-                      !js && "text-muted-foreground/70",
-                      js && !passe && "bg-avisdoc-teal font-bold text-white hover:brightness-95",
-                      js && passe && "bg-avisdoc-ink/10 font-bold text-avisdoc-ink hover:bg-avisdoc-ink/20",
-                      d === aujourdhui && !js && "ring-1 ring-avisdoc-ink/40",
-                      jourChoisi === d && "ring-2 ring-avisdoc-coral ring-offset-1",
-                    )}
-                  >
-                    {Number(d.slice(8))}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-3 flex gap-4 text-[11.5px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-avisdoc-teal" /> À venir</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-avisdoc-ink/25" /> Passée</span>
-            </div>
-            {jourChoisi && (
-              <div className="mt-4 border-t border-border pt-3">
-                {listeJour.map((j) => (
-                  <p key={j.cle} className="text-[13px] text-avisdoc-ink">
-                    <span className="font-semibold">{capitale(dateLongue(j.date))}</span>
-                    <span className="block text-muted-foreground">{j.lieu || "Lieu à préciser"}</span>
-                  </p>
-                ))}
-              </div>
-            )}
-          </Card>
+        <>
+          {prochaineAFaire && (
+            <ProchaineAction
+              surtitre="À faire"
+              titre={`${nbFichesAFaire} fiche${nbFichesAFaire > 1 ? "s" : ""} logistique${nbFichesAFaire > 1 ? "s" : ""} à remplir`}
+              detail={`La plus proche : ${dateLongue(prochaineAFaire.date)}${prochaineAFaire.lieu ? `, ${prochaineAFaire.lieu}` : ""}. Elle est transmise à l'infirmier(e) avant la journée.`}
+              bouton={{ label: "Remplir la prochaine fiche", onClick: () => setEdition(prochaineAFaire), icone: <ClipboardList className="size-4" /> }}
+            />
+          )}
 
-          <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5">
-            {/* À venir */}
-            <Card className="p-5">
-              <SectionLabel>À venir</SectionLabel>
-              {!aVenir.length && <p className="mt-2 text-[13px] text-muted-foreground">Aucune journée à venir.</p>}
-              <ul className="mt-2 divide-y divide-border">
-                {aVenir.map((j) => {
-                  const complete = ficheComplete(j.fiche);
-                  return (
-                    <li key={j.cle} className="flex flex-wrap items-center gap-3 py-3">
-                      <CalendarDays className="size-5 shrink-0 text-avisdoc-teal" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[14px] font-semibold text-avisdoc-ink">
-                          {capitale(dateLongue(j.date))}
-                          {j.fiche?.societeVisitee ? <span className="font-normal text-muted-foreground"> · chez {String(j.fiche.societeVisitee)}</span> : null}
-                        </div>
-                        <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
-                          <MapPin className="size-3.5 shrink-0" /> <span className="truncate">{j.lieu || "Lieu à préciser"}</span>
-                        </div>
-                      </div>
-                      {complete ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11.5px] font-bold text-emerald-700">
-                          <CheckCircle2 className="size-3.5" /> Fiche remplie
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11.5px] font-bold text-amber-800">
-                          {j.fiche ? "Fiche incomplète" : "Fiche à remplir"}
-                        </span>
-                      )}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Indicateur
+              carte
+              titre="Prochaine journée"
+              valeur={prochaine ? capitale(dateCourte(prochaine.date)) : "—"}
+              detail={prochaine ? `${dans(prochaine.date, aujourdhui)}${prochaine.lieu ? ` · ${prochaine.lieu}` : ""}` : "Aucune programmée"}
+            />
+            <Indicateur
+              carte
+              titre="Fiches logistiques"
+              valeur={`${aVenir.length - nbFichesAFaire} / ${aVenir.length}`}
+              progression={aVenir.length ? pct(aVenir.length - nbFichesAFaire, aVenir.length) : 100}
+              alerte={nbFichesAFaire > 0}
+              detail={nbFichesAFaire ? `${nbFichesAFaire} à remplir` : "Toutes remplies"}
+            />
+            <Indicateur carte titre="Journées réalisées" valeur={String(passees.length)} detail={passees[0] ? `Dernière : ${dateCourte(passees[0].date)}` : "Aucune pour l'instant"} />
+            <Indicateur carte titre="Avis rendus au total" valeur={String(avisTotal)} detail="sur l'ensemble des journées passées" />
+          </div>
+
+          <DeuxColonnes
+            largeurLaterale={340}
+            principale={<>
+              <Section titre={`À venir (${aVenir.length})`}>
+                {!aVenir.length && <Vide>Aucune journée à venir.</Vide>}
+                <div className="flex flex-col gap-4">
+                  {parMois.map(([m, js]) => (
+                    <div key={m}>
+                      <div className="mb-1.5 text-[12px] font-semibold text-muted-foreground">{capitale(moisLong(m))}</div>
+                      <ul className="divide-y divide-border/70 rounded-xl border border-border">
+                        {js.map((j) => {
+                          const complete = ficheComplete(j.fiche);
+                          return (
+                            <li key={j.cle} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3">
+                              <DateBloc iso={j.date} />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[14px] font-semibold text-avisdoc-ink">
+                                  {capitale(jourSemaine(j.date))} <span className="font-normal text-muted-foreground">· {dans(j.date, aujourdhui)}</span>
+                                </div>
+                                <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
+                                  <MapPin className="size-3.5 shrink-0" />
+                                  <span className="truncate">
+                                    {j.lieu || "Lieu à préciser"}
+                                    {j.fiche?.societeVisitee ? ` · chez ${String(j.fiche.societeVisitee)}` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:pl-16">
+                              {complete ? (
+                                <Badge className={TEINTE.ok}><CheckCircle2 className="mr-1 inline size-3.5 align-[-2px]" />Fiche remplie</Badge>
+                              ) : (
+                                <Badge className={TEINTE.attente}>{j.fiche ? "Fiche incomplète" : "Fiche à remplir"}</Badge>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setEdition(j)}
+                                aria-label={`${j.fiche ? "Modifier la fiche logistique" : "Remplir la fiche logistique"} du ${dateLongue(j.date)}`}
+                                className={complete ? BTN_SECONDAIRE : cn(BTN_SECONDAIRE, "border-avisdoc-teal/40 text-avisdoc-teal hover:bg-avisdoc-teal/5")}
+                              >
+                                <ClipboardList className="size-4" /> {j.fiche ? "Modifier" : "Remplir"}
+                              </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+
+              <Section titre={`Comptes rendus des journées (${passees.length})`}>
+                {donnees?.erreurStats && <p className="mb-3 text-[12.5px] text-amber-800">{donnees.erreurStats}</p>}
+                {!passees.length && <Vide>Aucune journée passée. Le compte rendu de chaque journée apparaîtra ici.</Vide>}
+                <div className="flex flex-col gap-3">
+                  {passees.map((j) => <CompteRendu key={j.cle} j={j} />)}
+                </div>
+              </Section>
+            </>}
+            laterale={
+              <Section titre="Calendrier">
+                <div className="mb-2 flex items-center justify-between">
+                  <button type="button" onClick={() => setMois((m) => decalerMois(m, -1))} aria-label="Mois précédent" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <div className="text-[15px] font-bold text-avisdoc-ink">{capitale(moisLong(mois))}</div>
+                  <button type="button" onClick={() => setMois((m) => decalerMois(m, 1))} aria-label="Mois suivant" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
+                    <ChevronRight className="size-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-semibold uppercase text-muted-foreground">
+                  {JOURS.map((j) => <div key={j} className="py-1">{j}</div>)}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {grille(mois).map((d, i) => {
+                    if (!d) return <div key={`v${i}`} />;
+                    const js = parJour.get(d);
+                    const passe = d < aujourdhui;
+                    return (
                       <button
+                        key={d}
                         type="button"
-                        onClick={() => setEdition(j)}
+                        disabled={!js}
+                        onClick={() => setJourChoisi((x) => (x === d ? null : d))}
+                        aria-label={js ? `${dateLongue(d)} : ${js.length} journée${js.length > 1 ? "s" : ""}` : undefined}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-[filter] hover:brightness-95",
-                          complete ? "border border-border bg-card text-avisdoc-ink" : "bg-avisdoc-teal text-white",
+                          "aspect-square rounded-full text-[12.5px] transition-colors",
+                          !js && "text-muted-foreground/70",
+                          js && !passe && "bg-avisdoc-teal font-bold text-white hover:brightness-95",
+                          js && passe && "bg-avisdoc-ink/10 font-bold text-avisdoc-ink hover:bg-avisdoc-ink/20",
+                          d === aujourdhui && !js && "ring-1 ring-avisdoc-ink/40",
+                          jourChoisi === d && "ring-2 ring-avisdoc-coral ring-offset-1",
                         )}
                       >
-                        <ClipboardList className="size-4" /> {j.fiche ? "Modifier la fiche logistique" : "Remplir la fiche logistique"}
+                        {Number(d.slice(8))}
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </Card>
-
-            {/* Passées */}
-            <Card className="p-5">
-              <SectionLabel>Journées passées</SectionLabel>
-              {donnees?.erreurStats && <p className="mt-2 text-[12.5px] text-amber-800">{donnees.erreurStats}</p>}
-              {!passees.length && <p className="mt-2 text-[13px] text-muted-foreground">Aucune journée passée.</p>}
-              <ul className="mt-2 divide-y divide-border">
-                {passees.map((j) => (
-                  <li key={j.cle} className="py-3">
-                    <div className="text-[14px] font-semibold text-avisdoc-ink">{capitale(dateLongue(j.date))}</div>
-                    <div className="text-[12.5px] text-muted-foreground">{j.lieu}</div>
-                    {j.stats && (
-                      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-                        <Chiffre label="Avis rendus" valeur={String(j.stats.avis)} />
-                        {j.stats.resultats ? (
-                          <>
-                            <Chiffre label="Consultation non indispensable" valeur={`${pct(j.stats.resultats.nonIndispensable, j.stats.avis)} %`} />
-                            <Chiffre label="Consultation conseillée" valeur={`${pct(j.stats.resultats.consultation, j.stats.avis)} %`} />
-                            <Chiffre label="Exérèse indispensable" valeur={`${pct(j.stats.resultats.exerese, j.stats.avis)} %`} />
-                          </>
-                        ) : (
-                          j.stats.avis > 0 && (
-                            <Chiffre label="Résultats" valeur={`non affichés (${SEUIL_AIPD} dossiers ou moins)`} />
-                          )
-                        )}
-                        {j.stats.delaiMedianH !== null && <Chiffre label="Délai médian de réponse" valeur={`${Math.round(j.stats.delaiMedianH)} h`} />}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          </div>
-        </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 flex gap-4 text-[11.5px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-avisdoc-teal" /> À venir</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-avisdoc-ink/25" /> Passée</span>
+                </div>
+                {jourChoisi && (
+                  <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3">
+                    {listeJour.map((j) => (
+                      <p key={j.cle} className="text-[13px] text-avisdoc-ink">
+                        <span className="font-semibold">{capitale(dateLongue(j.date))}</span>
+                        <span className="block text-muted-foreground">{j.lieu || "Lieu à préciser"}</span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </Section>
+            }
+          />
+        </>
       )}
-
       {edition && (
         <Modal onClose={() => !occupe && setEdition(null)} width={760}>
           <div className="mb-4">
@@ -269,11 +301,93 @@ export function Journees({ clientNom }: { clientNom: string }) {
   );
 }
 
-function Chiffre({ label, valeur }: { label: string; valeur: string }) {
+const TONS = [
+  { cle: "nonIndispensable", label: "Consultation non indispensable", barre: "bg-emerald-500", point: "bg-emerald-500" },
+  { cle: "consultation", label: "Consultation conseillée", barre: "bg-amber-400", point: "bg-amber-400" },
+  { cle: "exerese", label: "Exérèse indispensable", barre: "bg-avisdoc-coral", point: "bg-avisdoc-coral" },
+] as const;
+
+/** Bloc date (jour de la semaine, quantième, mois). */
+function DateBloc({ iso, passee = false }: { iso: string; passee?: boolean }) {
+  const d = new Date(`${iso}T12:00:00`);
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">{label}</div>
-      <div className="text-[13.5px] font-semibold text-avisdoc-ink">{valeur}</div>
+    <div
+      aria-hidden="true"
+      className={cn(
+        "flex w-12 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none",
+        passee ? "bg-muted text-avisdoc-ink" : "bg-avisdoc-teal/10 text-avisdoc-teal",
+      )}
+    >
+      <span className="text-[10px] font-bold uppercase tracking-wide">{d.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</span>
+      <span className="mt-1 text-[19px] font-bold">{d.getDate()}</span>
+      <span className="mt-0.5 text-[10px] font-semibold uppercase">{d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</span>
     </div>
+  );
+}
+
+/** Compte rendu d'une journée passée : avis rendus, répartition des recommandations, délai. */
+function CompteRendu({ j }: { j: JourneeClient }) {
+  const s = j.stats;
+  return (
+    <article className="rounded-xl border border-border p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <DateBloc iso={j.date} passee />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-sans text-[14px] font-semibold text-avisdoc-ink">{capitale(dateLongue(j.date))}</h3>
+          <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
+            <MapPin className="size-3.5 shrink-0" /> <span className="truncate">{j.lieu || "Lieu non précisé"}</span>
+          </div>
+        </div>
+        {s && (
+          <div className="flex gap-6">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Avis rendus</div>
+              <div className="text-[22px] font-bold leading-tight text-avisdoc-ink">{s.avis}</div>
+            </div>
+            {s.delaiMedianH !== null && (
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Délai de réponse</div>
+                <div className="text-[22px] font-bold leading-tight text-avisdoc-ink">
+                  {Math.round(s.delaiMedianH)} h <span className="text-[12px] font-medium text-muted-foreground">médiane</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!s && <p className="mt-3 text-[13px] text-muted-foreground">Compte rendu en cours de préparation.</p>}
+      {s && s.avis === 0 && <p className="mt-3 text-[13px] text-muted-foreground">Aucun avis rendu pour cette journée.</p>}
+      {s && s.avis > 0 && !s.resultats && (
+        <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-[12.5px] text-muted-foreground">
+          {`Résultats non affichés (${SEUIL_AIPD} dossiers ou moins) pour préserver l'anonymat des participants.`}
+        </p>
+      )}
+      {s && s.resultats && s.avis > 0 && (
+        <div className="mt-4">
+          <div className="text-[12px] font-semibold text-muted-foreground">Recommandations rendues</div>
+          <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-muted" role="img"
+               aria-label={TONS.map((t) => `${t.label} : ${pct(s.resultats![t.cle], s.avis)} %`).join(", ")}>
+            {TONS.map((t) => (
+              <div key={t.cle} className={t.barre} style={{ width: `${(s.resultats![t.cle] / s.avis) * 100}%` }} />
+            ))}
+          </div>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+            {TONS.map((t) => (
+              <li key={t.cle} className="flex items-start gap-2">
+                <span className={cn("mt-1 size-2.5 shrink-0 rounded-full", t.point)} aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-[12.5px] text-muted-foreground">{t.label}</div>
+                  <div className="text-[13.5px] text-avisdoc-ink">
+                    <span className="font-bold">{`${pct(s.resultats![t.cle], s.avis)} %`}</span>
+                    <span className="text-muted-foreground">{` · ${s.resultats![t.cle]} avis`}</span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </article>
   );
 }
