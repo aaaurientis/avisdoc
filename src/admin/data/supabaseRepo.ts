@@ -100,6 +100,7 @@ function toDoc(r: any): DocItem {
     catParent: r.cat_parent ?? "",
     cat: r.cat ?? "",
     tags: r.tags ?? [],
+    espaceRequerant: !!r.espace_requerant,
     size: r.size ?? "",
     date: r.date_label ?? "",
     owner: r.owner ?? "",
@@ -596,6 +597,11 @@ export class SupabaseRepo implements AdminRepo {
 
   async setDocTags(id: string, tags: string[]): Promise<void> {
     const { error } = await sb.from("admin_documents").update({ tags }).eq("id", id);
+    this.assert(error);
+  }
+
+  async setDocEspaceRequerant(id: string, on: boolean): Promise<void> {
+    const { error } = await sb.from("admin_documents").update({ espace_requerant: on }).eq("id", id);
     this.assert(error);
   }
 

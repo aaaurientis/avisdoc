@@ -170,6 +170,8 @@ export interface DocItem {
   createdAt?: string;
   /** Tags standardisés (0 à n), choisis dans la liste gérée en Réglages. */
   tags: string[];
+  /** Disponible dans l'onglet « Supports » de l'espace requérant. */
+  espaceRequerant?: boolean;
   /** Chemin de l'objet dans le bucket Storage `admin-documents` (backend Supabase). */
   storagePath?: string;
 }

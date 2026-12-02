@@ -102,6 +102,28 @@ serve(async (req) => {
   }
 
   // ── Quiz ─────────────────────────────────────────────────────────────────────
+  // ── Supports : documents du Hub cochés « espace requérant » ─────────────────────
+  if (body.action === "supports") {
+    const { data: docs, error } = await admin.from("admin_documents")
+      .select("id, name, ext, cat, cat_parent, size, updated_at, storage_path")
+      .eq("espace_requerant", true)
+      .order("cat_parent", { ascending: true })
+      .order("name", { ascending: true });
+    if (error) return json({ error: "Supports indisponibles pour le moment." }, 500);
+    const supports = await Promise.all((docs ?? []).map(async (d: any) => {
+      let url: string | null = null;
+      if (d.storage_path) {
+        const { data: s } = await admin.storage.from("admin-documents").createSignedUrl(d.storage_path, 3600, { download: d.name });
+        url = s?.signedUrl ?? null;
+      }
+      return {
+        id: d.id, nom: d.name, ext: d.ext, categorie: d.cat_parent || d.cat || "",
+        taille: d.size ?? "", majLe: d.updated_at, url,
+      };
+    }));
+    return json({ supports });
+  }
+
   if (body.action === "quiz") {
     return json({
       enLigne: quizEnLigne(),

@@ -134,6 +134,17 @@ export interface MesJournees {
   journees: MaJournee[];
 }
 
+export interface Support {
+  id: string;
+  nom: string;
+  ext: string;
+  categorie: string;
+  taille: string;
+  majLe: string | null;
+  /** Lien de téléchargement signé (1 h) ; null si le fichier manque. */
+  url: string | null;
+}
+
 /** Appel de la fonction requerant-espace, avec le vrai message d'erreur serveur. */
 async function espace<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.functions.invoke("requerant-espace", { body: { action, ...body } });
@@ -265,6 +276,12 @@ export const portalRepo = {
   },
 
   /** Ses journées (passées et à venir), avec facture et compte rendu. */
+  /** Supports mis à disposition par l'équipe (documents du Hub cochés « espace requérant »). */
+  async supports(): Promise<Support[]> {
+    const r = await espace<{ supports: Support[] }>("supports");
+    return r.supports ?? [];
+  },
+
   async journees(): Promise<MesJournees> {
     return espace("journees");
   },
