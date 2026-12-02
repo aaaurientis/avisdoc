@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Ban, CheckCircle2, ChevronDown, Download, ExternalLink, FileSignature, Mail, RotateCcw, ShieldCheck, Trash2, Upload, XCircle } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Download, ExternalLink, FileSignature, Mail, MoreHorizontal, RotateCcw, Trash2, Upload, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ReqDossier, ReqInscription, ReqPiece } from "../../req/types";
 import {
@@ -301,6 +301,58 @@ function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: 
   );
 }
 
+/** Ligne d'une liste de définitions (fiche) ; « — » si vide. */
+function Info({ k, v }: { k: string; v?: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{k}</dt>
+      <dd className="m-0 min-w-0 break-words font-medium text-avisdoc-ink">{v || "—"}</dd>
+    </>
+  );
+}
+
+/** Indicateur chiffré avec barre de progression (formation, quiz). */
+function Indicateur({ titre, valeur, progression, detail, alerte = false }: {
+  titre: string; valeur: string; progression: number; detail: string; alerte?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
+      <span className="text-[12px] font-semibold text-muted-foreground">{titre}</span>
+      <span className="text-[20px] font-bold text-avisdoc-ink">{valeur}</span>
+      <div className="h-1.5 overflow-hidden rounded-full bg-border">
+        <div className={cn("h-full rounded-full", alerte ? "bg-avisdoc-coral" : "bg-avisdoc-teal")} style={{ width: `${Math.min(100, progression)}%` }} />
+      </div>
+      <span className="text-[12px] text-muted-foreground">{detail}</span>
+    </div>
+  );
+}
+
+/** Libellés lisibles des évènements de l'historique. */
+const ACTION_HISTORIQUE: Record<string, string> = {
+  invitation: "Invitation envoyée",
+  lien_renvoye: "Lien de connexion renvoyé",
+  lien_echec: "Échec de l'envoi du lien",
+  piece_deposee: "Pièce déposée",
+  piece_validee: "Pièce validée",
+  piece_refusee: "Pièce refusée",
+  dossier_soumis: "Dossier soumis",
+  contrat_envoye: "Contrat envoyé",
+  contrat_signe: "Contrat signé",
+  contrat_bloque: "Contrat bloqué",
+  contrat_echec: "Échec de l'envoi du contrat",
+  formation_video_vue: "Vidéo de formation vue",
+  formation_terminee: "Formation terminée",
+  quiz_reussi: "Quiz réussi",
+  quiz_echoue: "Quiz échoué",
+  suspendue: "Inscription suspendue",
+  suspendre: "Inscription suspendue",
+  refuser: "Inscription refusée",
+  resilier: "Inscription résiliée",
+  reactivee: "Inscription réactivée",
+  cr_demande: "Compte rendu demandé",
+  cr_relance: "Compte rendu relancé",
+};
+
 export default function Fiche() {
   const { id } = useParams<{ id: string }>();
   const [dossier, setDossier] = useState<ReqDossier | null>(null);
@@ -309,6 +361,8 @@ export default function Fiche() {
   const [action, setAction] = useState<ActionMotif | null>(null);
   const [envoiContrat, setEnvoiContrat] = useState(false);
   const [histOuvert, setHistOuvert] = useState(false);
+  const [menuOuvert, setMenuOuvert] = useState(false);
+  const [ajoutOuvert, setAjoutOuvert] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const navigate = useNavigate();
 
@@ -458,304 +512,465 @@ export default function Fiche() {
   const eligible = i.etat === "active" && pieceOk("rcp") && pieceOk("urssaf");
   const lieuExercice = [i.adresse, [i.codePostal, i.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
-  return (
-    <div>
-      <Link to="/requerants" className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
-        <ArrowLeft className="size-4" /> Inscriptions
-      </Link>
+  // ── Parcours : Dossier → Formation → Quiz → Contrat → Actif ─────────────────────
+  const actifOuSuspendu = i.etat === "active" || i.etat === "suspendue";
+  const dossierFait = actifOuSuspendu || ["pret_a_signer", "contrat_envoye"].includes(i.etat);
+  const dossierSoumis = !["invitee", "a_completer"].includes(i.etat);
+  const formationFaite = actifOuSuspendu || !!i.formationTermineeLe || !formationEnLigne();
+  const quizFait = actifOuSuspendu || !!i.quizReussiLe;
+  const contratSigne = actifOuSuspendu || contrats.some((c) => c.statut === "signe");
+  const etapes: { nom: string; fait: boolean; detail: string }[] = [
+    { nom: "Dossier", fait: dossierFait, detail: dossierFait ? "validé" : dossierSoumis ? "en vérification" : "en cours" },
+    {
+      nom: "Formation", fait: formationFaite,
+      detail: !formationEnLigne() ? "pas en ligne" : i.formationTermineeLe ? "vidéo vue" : `vidéo vue à ${i.formationVideoCouverture ?? 0} %`,
+    },
+    {
+      nom: "Quiz", fait: quizFait,
+      detail: i.quizReussiLe ? `${i.quizScore}/${i.quizTotal}` : i.quizTentatives ? `${i.quizTentatives} essai(s)` : "pas passé",
+    },
+    {
+      nom: "Contrat", fait: contratSigne,
+      detail: contratSigne ? "signé" : i.etat === "contrat_envoye" ? "envoyé" : i.etat === "pret_a_signer" ? "à envoyer" : "à venir",
+    },
+    { nom: "Actif", fait: i.etat === "active", detail: i.etat === "active" ? "oui" : i.etat === "suspendue" ? "suspendu" : "" },
+  ];
+  const enCours = etapes.findIndex((e) => !e.fait);
 
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{i.prenom} {i.nom}</h1>
-        <Badge className={ETAT_BADGE[i.etat]}>{ETAT_LABEL[i.etat]}</Badge>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {i.etat === "pret_a_signer" && (
-            <button type="button" onClick={() => void envoyerContrat()} disabled={envoiContrat} className="inline-flex items-center gap-1.5 rounded-full bg-avisdoc-teal px-3.5 py-1.5 text-[12.5px] font-bold text-white disabled:opacity-50">
-              <FileSignature className="size-3.5" /> {envoiContrat ? "Envoi…" : "Envoyer le contrat"}
-            </button>
-          )}
-          {i.etat === "suspendue" && (
-            <button type="button" onClick={() => void reactiver()} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3.5 py-1.5 text-[12.5px] font-bold text-emerald-700">
-              <CheckCircle2 className="size-3.5" /> Réactiver
-            </button>
-          )}
-          {possible.renvoyer && (
-            <button type="button" onClick={() => void renvoyer()} disabled={occupe} title="Renvoyer le lien de connexion par e-mail" className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3.5 py-1.5 text-[12.5px] font-bold text-avisdoc-ink disabled:opacity-50">
-              <Mail className="size-3.5" /> Renvoyer le lien
-            </button>
-          )}
-          {possible.suspendre && (
-            <button type="button" onClick={() => setAction("suspendre")} className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-[12.5px] font-bold text-amber-700">
-              <Ban className="size-3.5" /> Suspendre
-            </button>
-          )}
-          {possible.refuser && (
-            <button type="button" onClick={() => setAction("refuser")} className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3.5 py-1.5 text-[12.5px] font-bold text-rose-700">
-              <XCircle className="size-3.5" /> Refuser
-            </button>
-          )}
-          {possible.resilier && (
-            <button type="button" onClick={() => setAction("resilier")} className="inline-flex items-center gap-1.5 rounded-full bg-slate-200 px-3.5 py-1.5 text-[12.5px] font-bold text-slate-700">
-              Résilier
-            </button>
-          )}
-          {terminal && (
-            <button type="button" onClick={() => void reinitialiser()} className="inline-flex items-center gap-1.5 rounded-full bg-avisdoc-teal px-3.5 py-1.5 text-[12.5px] font-bold text-white">
-              <RotateCcw className="size-3.5" /> Réinitialiser
-            </button>
-          )}
-          <button type="button" onClick={() => void supprimer()} disabled={occupe} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-[12.5px] font-bold text-muted-foreground transition-colors hover:border-avisdoc-coral hover:text-avisdoc-coral disabled:opacity-50">
-            <Trash2 className="size-3.5" /> Supprimer le profil
-          </button>
+  // ── Prochaine action ────────────────────────────────────────────────────────────
+  const aControler = pieces.filter((p) => p.etat === "deposee");
+  const crManquants = journees.filter((j) => !j.cr && j.date <= today);
+  const dans30j = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const expirantes = (["rcp", "urssaf", "ordre"] as const)
+    .map((t) => latestOf(t))
+    .filter((p): p is ReqPiece => !!p && p.etat === "validee" && !!p.dateFin && p.dateFin <= dans30j);
+  let prochaine: { titre: string; detail?: string; bouton?: { label: string; onClick: () => void; disabled?: boolean } } | null = null;
+  if (terminal) prochaine = null;
+  else if (aControler.length) {
+    prochaine = {
+      titre: `Contrôler ${aControler.length} pièce${aControler.length > 1 ? "s" : ""} déposée${aControler.length > 1 ? "s" : ""} : ${aControler.map((p) => PIECE_TYPE_LABEL[p.type]).join(", ")}`,
+      detail: i.etat === "active" ? undefined : "Une fois validées, le contrat pourra être envoyé à la signature.",
+      bouton: { label: aControler.length > 1 ? "Contrôler la première" : "Contrôler", onClick: () => setControle(aControler[0]) },
+    };
+  } else if (i.etat === "pret_a_signer") {
+    prochaine = {
+      titre: "Dossier complet : envoyer le contrat à la signature",
+      detail: "Le requérant le reçoit par e-mail (Yousign).",
+      bouton: { label: envoiContrat ? "Envoi…" : "Envoyer le contrat", onClick: () => void envoyerContrat(), disabled: envoiContrat },
+    };
+  } else if (i.etat === "suspendue") {
+    prochaine = {
+      titre: "Inscription suspendue",
+      detail: i.motif ?? undefined,
+      bouton: { label: "Réactiver", onClick: () => void reactiver() },
+    };
+  } else if (i.etat === "invitee" || i.etat === "a_completer") {
+    prochaine = {
+      titre: "En attente du dossier du requérant",
+      detail: i.etat === "a_completer" ? "Une pièce a été refusée : le requérant doit la redéposer." : "Il complète ses informations et dépose ses documents sur requerant.avisdoc.fr.",
+      bouton: possible.renvoyer ? { label: "Renvoyer le lien", onClick: () => void renvoyer(), disabled: occupe } : undefined,
+    };
+  } else if (dossierFait && !formationFaite) {
+    prochaine = { titre: "En attente : le requérant doit regarder la vidéo de formation", detail: `Vue à ${i.formationVideoCouverture ?? 0} % pour l'instant.` };
+  } else if (dossierFait && !quizFait) {
+    prochaine = { titre: "En attente : le requérant doit réussir le quiz", detail: i.quizTentatives ? `${i.quizTentatives} essai(s), meilleur score ${i.quizScore}/${i.quizTotal}.` : "Pas encore passé." };
+  } else if (i.etat === "contrat_envoye") {
+    prochaine = { titre: "En attente de la signature du contrat", detail: "Le lien de signature est dans la carte Contrat." };
+  } else if (crManquants.length) {
+    prochaine = { titre: `${crManquants.length} compte${crManquants.length > 1 ? "s" : ""} rendu${crManquants.length > 1 ? "s" : ""} de journée manquant${crManquants.length > 1 ? "s" : ""}`, detail: "Le requérant est relancé automatiquement par e-mail." };
+  } else if (expirantes.length) {
+    prochaine = {
+      titre: `${expirantes.map((p) => PIECE_TYPE_LABEL[p.type]).join(", ")} : expire${expirantes.length > 1 ? "nt" : ""} bientôt`,
+      detail: expirantes.map((p) => `${PIECE_TYPE_LABEL[p.type]} le ${frDate(p.dateFin!)}`).join(" · ") + ". Le requérant a été prévenu par e-mail.",
+    };
+  }
+
+  // ── Pièces : dernière version par type, versions précédentes repliées ──────────────
+  const TYPES_PIECES: ReqPiece["type"][] = ["identite", "rcp", "urssaf", "ordre"];
+  const dernieres = TYPES_PIECES.map((t) => latestOf(t)).filter((p): p is ReqPiece => !!p);
+  const anciennes = pieces.filter((p) => !dernieres.includes(p));
+  const detailPiece = (p: ReqPiece) => {
+    if (p.type === "identite") return p.storagePath ? "" : "Fichier supprimé après contrôle (RGPD)";
+    if (p.type === "rcp") return [p.assureur, p.police && `police ${p.police}`, p.dateFin && `jusqu'au ${frDate(p.dateFin)}`].filter(Boolean).join(" · ");
+    if (p.type === "urssaf") return [p.dateEmission && `du ${frDate(p.dateEmission)}`, p.dateFin && `jusqu'au ${frDate(p.dateFin)}`].filter(Boolean).join(" · ");
+    return [p.anneeInscription && `année ${p.anneeInscription}`, p.dateFin && `jusqu'au ${frDate(p.dateFin)}`].filter(Boolean).join(" · ");
+  };
+  const badgePiece = (e: ReqPiece["etat"]) =>
+    e === "validee" ? "bg-emerald-100 text-emerald-700"
+      : e === "refusee" ? "bg-rose-100 text-rose-700"
+        : e === "expiree" ? "bg-orange-100 text-orange-700"
+          : e === "deposee" ? "bg-amber-100 text-amber-800"
+            : "bg-slate-100 text-slate-600";
+  const LignePiece = ({ p, ancienne = false }: { p: ReqPiece; ancienne?: boolean }) => (
+    <div className={cn(
+      "grid grid-cols-1 items-center gap-x-3 gap-y-1 border-b border-border/60 px-4 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_auto_auto]",
+      p.etat === "deposee" && !ancienne && "bg-amber-50/50",
+    )}>
+      <div className="min-w-0">
+        <div className="text-[13.5px] font-semibold text-avisdoc-ink">{PIECE_TYPE_LABEL[p.type]}</div>
+        <div className="text-[11.5px] text-muted-foreground">
+          v{p.version}{p.controleeLe ? ` · contrôlée le ${frDate(p.controleeLe)}` : ""}
         </div>
       </div>
-
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card className="p-5">
-          <SectionLabel className="mb-2">Informations requérant</SectionLabel>
-          <Ligne k="Civilité" v={i.civilite || "—"} />
-          <Ligne k="Prénom / Nom" v={`${i.prenom} ${i.nom}`} />
-          <Ligne k="E-mail" v={i.email} />
-          <Ligne k="Téléphone" v={i.telephone || "—"} />
-          <Ligne k="RPPS" v={i.rpps || "—"} />
-          <Ligne k="Profession" v={i.profession || "—"} />
-          <Ligne k="Date de naissance" v={i.dateNaissance ? frDate(i.dateNaissance) : "—"} />
-          <Ligne k="Lieu de naissance" v={i.lieuNaissance || "—"} />
-          <Ligne k="Lieu d'exercice" v={lieuExercice || "—"} />
-          <Ligne k="Source d'identité" v={i.identiteSource === "psc" ? "Pro Santé Connect" : i.identiteSource === "secours" ? "Voie de secours" : "—"} />
-          <Ligne
-            k="Éligible à l'affectation"
-            v={<span className={eligible ? "font-semibold text-emerald-700" : "text-muted-foreground"}>{eligible ? "Oui" : "Non"}</span>}
-          />
-          <Ligne
-            k="Informations contrat"
-            v={<span className={i.infosCompletes ? "font-semibold text-emerald-700" : "text-avisdoc-coral"}>{i.infosCompletes ? "Complètes" : "À compléter par le requérant"}</span>}
-          />
-          {i.motif && <Ligne k="Motif" v={<span className="text-avisdoc-coral">{i.motif}</span>} />}
-        </Card>
-
-        <Card className="p-5">
-          <SectionLabel className="mb-2">Assurance RCP (saisie requérant)</SectionLabel>
-          <Ligne k="Assureur" v={i.rcpAssureur || "—"} />
-          <Ligne k="N° de police" v={i.rcpPolice || "—"} />
-          <Ligne k="Date de fin" v={i.rcpDateFin ? frDate(i.rcpDateFin) : "—"} />
-        </Card>
-
-        <Card className="p-5">
-          <SectionLabel className="mb-2">Contrat</SectionLabel>
-          {contrats.length === 0 ? (
-            i.etat === "pret_a_signer" ? (
-              <p className="text-[13px] text-muted-foreground">Dossier complet — cliquez sur « Envoyer le contrat » pour lancer la signature.</p>
-            ) : (
-              <p className="text-[13px] italic text-muted-foreground">Signature électronique (Yousign) une fois le dossier prêt à signer.</p>
-            )
-          ) : (
-            <div className="flex flex-col gap-2">
-              {contrats.map((c) => {
-                const label = c.statut === "signe" ? "Signé" : c.statut === "refuse" ? "Refusé" : c.statut === "expire" ? "Expiré" : "Envoyé";
-                const badge = c.statut === "signe" ? "bg-emerald-100 text-emerald-700" : c.statut === "refuse" ? "bg-rose-100 text-rose-700" : c.statut === "expire" ? "bg-orange-100 text-orange-700" : "bg-indigo-100 text-indigo-700";
-                return (
-                  <div key={c.id} className="rounded-lg border border-border/60 p-3">
-                    <div className="flex items-center gap-2 text-[13px]">
-                      <span className="font-semibold text-avisdoc-ink">Convention {c.modeleVersion}</span>
-                      <Badge className={badge}>{label}</Badge>
-                    </div>
-                    <div className="mt-1 text-[12px] text-muted-foreground">
-                      Envoyé le {frDate(c.envoyeLe)}{c.signeLe ? ` · signé le ${frDate(c.signeLe)}` : ""}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {c.statut === "envoye" && c.signUrl && (
-                        <a href={c.signUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
-                          <ExternalLink className="size-3" /> Lien de signature
-                        </a>
-                      )}
-                      {c.signedPath && (
-                        <button type="button" onClick={() => void telechargerContrat(c.signedPath!)} className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-[11.5px] font-bold text-white">
-                          <Download className="size-3" /> Contrat signé
-                        </button>
-                      )}
-                      {c.preuvePath && (
-                        <button type="button" onClick={() => void telechargerContrat(c.preuvePath!)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
-                          <Download className="size-3" /> Preuve
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-
-        <Card className="p-5">
-          <SectionLabel className="mb-2">Formation et quiz</SectionLabel>
-          {formationEnLigne() ? (
-            <>
-              <Ligne
-                k="Vidéo"
-                v={i.formationVideoVueLe
-                  ? <span className="font-semibold text-emerald-700">Vue le {frDate(i.formationVideoVueLe)}</span>
-                  : <span className="text-muted-foreground">Vue à {i.formationVideoCouverture ?? 0} %</span>}
-              />
-              {FORMATION.pdfs.map((d) => (
-                <Ligne
-                  key={d.id}
-                  k={d.titre}
-                  v={i.formationPdfsVus?.[d.id]
-                    ? <span className="text-emerald-700">Ouvert le {frDate(i.formationPdfsVus[d.id])}</span>
-                    : <span className="text-muted-foreground">Pas encore ouvert</span>}
-                />
-              ))}
-              <Ligne
-                k="Formation"
-                v={i.formationTermineeLe
-                  ? <span className="font-semibold text-emerald-700">Terminée le {frDate(i.formationTermineeLe)}</span>
-                  : <span className="text-avisdoc-coral">Non terminée</span>}
-              />
-            </>
-          ) : (
-            <Ligne k="Formation" v={<span className="italic text-muted-foreground">Pas encore en ligne</span>} />
-          )}
-          <Ligne
-            k="Quiz"
-            v={i.quizReussiLe
-              ? <span className="font-semibold text-emerald-700">Réussi le {frDate(i.quizReussiLe)} · {i.quizScore}/{i.quizTotal}</span>
-              : i.quizTentatives
-                ? <span className="text-avisdoc-coral">Non réussi · meilleur score {i.quizScore}/{i.quizTotal}</span>
-                : <span className="text-muted-foreground">Pas encore passé</span>}
-          />
-          {quiz.length > 0 && (
-            <Ligne
-              k="Tentatives"
-              v={<span className="text-[12.5px] text-muted-foreground">{quiz.map((t) => `${frDate(t.at)} : ${t.score}/${t.total}${t.reussi ? " ✓" : ""}`).join(" · ")}</span>}
-            />
-          )}
-        </Card>
-
-        <Card className="p-5 lg:col-span-2">
-          <SectionLabel className="mb-2">Journées — comptes rendus et factures</SectionLabel>
-          {journees.length === 0 ? (
-            <p className="text-[13px] italic text-muted-foreground">Aucun compte rendu ni facture pour l'instant.</p>
-          ) : (
-            <div className="flex flex-col">
-              {journees.map((j) => (
-                <div key={j.id} className="border-b border-border/50 py-2.5 last:border-b-0">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-                    <span className="font-semibold text-avisdoc-ink">{frDate(j.date)}</span>
-                    <span className="text-muted-foreground">{[j.client, j.lieu].filter(Boolean).join(" · ")}</span>
-                    <div className="ml-auto flex gap-1.5">
-                      {j.cr ? (
-                        <Badge className={j.cr.realisee ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}>
-                          {j.cr.realisee ? "CR reçu" : "Annulée"}
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-amber-100 text-amber-700">CR manquant{j.crRappels ? ` · ${j.crRappels} rappel${j.crRappels > 1 ? "s" : ""}` : ""}</Badge>
-                      )}
-                      {j.facturePath ? (
-                        <button type="button" onClick={() => void ouvrirFacture(j.facturePath!)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
-                          <Download className="size-3" /> Facture
-                        </button>
-                      ) : (
-                        <Badge className="bg-slate-100 text-slate-600">Sans facture</Badge>
-                      )}
-                    </div>
-                  </div>
-                  {j.cr && (
-                    <div className="mt-1 text-[12.5px] text-muted-foreground">
-                      {j.cr.realisee
-                        ? `${j.cr.personnesVues ?? "?"} personne(s) vue(s) · ${j.cr.dossiersTransmis ?? "?"} dossier(s) transmis · ${j.cr.deroulement ? DEROULEMENT_LABEL[j.cr.deroulement] : "—"} · matériel ${j.cr.materielOk ? "OK" : "en défaut"}`
-                        : "Journée non réalisée"}
-                      {j.cr.commentaire && <span className="block text-avisdoc-ink">« {j.cr.commentaire} »</span>}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        <Card className="p-5 lg:col-span-2">
-          <SectionLabel className="mb-2">Pièces</SectionLabel>
-          {pieces.length === 0 ? (
-            <p className="text-[13px] italic text-muted-foreground">Aucune pièce déposée.</p>
-          ) : (
-            <div className="flex flex-col">
-              {pieces.map((p) => (
-                <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/50 py-2.5 last:border-b-0">
-                  <span className="text-[13px] font-semibold text-avisdoc-ink">{PIECE_TYPE_LABEL[p.type]}</span>
-                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">v{p.version}</span>
-                  <Badge className={cn(p.etat === "validee" ? "bg-emerald-100 text-emerald-700" : p.etat === "refusee" ? "bg-rose-100 text-rose-700" : p.etat === "expiree" ? "bg-orange-100 text-orange-700" : "bg-slate-100 text-slate-600")}>
-                    {PIECE_ETAT_LABEL[p.etat]}
-                  </Badge>
-                  <span className="text-[12px] text-muted-foreground">
-                    {p.type === "ordre" && p.anneeInscription
-                      ? `attestation ${p.anneeInscription}`
-                      : p.dateFin ? `échéance ${frDate(p.dateFin)}` : p.dateEmission ? `émise le ${frDate(p.dateEmission)}` : ""}
-                  </span>
-                  {p.motif && <span className="text-[12px] text-avisdoc-coral">{MOTIF_LABEL[p.motif as MotifRefus] ?? p.motif}</span>}
-                  <div className="ml-auto flex gap-1.5">
-                    {p.storagePath ? (
-                      <button type="button" onClick={() => void consulter(p)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
-                        <ExternalLink className="size-3" /> Consulter
-                      </button>
-                    ) : p.type === "identite" ? (
-                      <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground" title="La pièce d'identité n'est pas conservée après contrôle (RGPD).">
-                        <ShieldCheck className="size-3.5" /> Fichier supprimé après contrôle (RGPD)
-                      </span>
-                    ) : null}
-                    {p.etat === "deposee" && (
-                      <button type="button" onClick={() => setControle(p)} className="inline-flex items-center gap-1 rounded-full bg-avisdoc-ink px-2.5 py-1 text-[11.5px] font-bold text-white">
-                        Contrôler
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <AjoutPiece inscriptionId={i.id} onDone={() => void charger()} />
-        </Card>
-
-        <Card className="p-5 lg:col-span-2">
-          <button
-            type="button"
-            onClick={() => setHistOuvert((o) => !o)}
-            aria-expanded={histOuvert}
-            className="flex w-full items-center gap-2 text-left"
-          >
-            <SectionLabel className="mb-0">Historique</SectionLabel>
-            <span className="text-[12px] text-muted-foreground">
-              {historique.length} évènement{historique.length > 1 ? "s" : ""}
-            </span>
-            <ChevronDown className={cn("ml-auto size-4 text-muted-foreground transition-transform", histOuvert && "rotate-180")} />
+      <div className="min-w-0 text-[12.5px] text-muted-foreground">
+        {detailPiece(p)}
+        {p.motif && <span className="block text-avisdoc-coral">{MOTIF_LABEL[p.motif as MotifRefus] ?? p.motif}</span>}
+      </div>
+      <Badge className={cn("justify-self-start", badgePiece(p.etat))}>{p.etat === "deposee" ? "À contrôler" : PIECE_ETAT_LABEL[p.etat]}</Badge>
+      <div className="flex gap-1.5 sm:justify-end">
+        {p.storagePath && (
+          <button type="button" onClick={() => void consulter(p)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1.5 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+            <ExternalLink className="size-3" /> Consulter
           </button>
-          {!histOuvert ? null : historique.length === 0 ? (
-            <p className="mt-3 text-[13px] italic text-muted-foreground">Aucun événement.</p>
-          ) : (
-            <div className="mt-3 flex flex-col gap-1.5">
-              {historique.map((h) => {
-                const d = (h.detail ?? {}) as Record<string, unknown>;
-                const detail = (d.erreur ?? d.manquants ?? d.motif) as string | undefined;
-                const echec = h.action === "contrat_echec" || h.action === "contrat_bloque" || h.action === "lien_echec";
-                return (
-                  <div key={h.id} className="flex flex-col text-[12.5px]">
-                    <div className="flex gap-3">
-                      <span className="w-32 shrink-0 text-muted-foreground">
-                        {new Date(h.at).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-                      </span>
-                      <span className={echec ? "font-semibold text-avisdoc-coral" : "text-avisdoc-ink"}>{h.action}</span>
-                      {h.acteur && <span className="text-muted-foreground">· {h.acteur}</span>}
-                    </div>
-                    {detail && (
-                      <span className={cn("ml-[140px] break-words", echec ? "text-avisdoc-coral" : "text-muted-foreground")}>
-                        {detail}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+        )}
+        {p.etat === "deposee" && (
+          <button type="button" onClick={() => setControle(p)} className="inline-flex items-center gap-1 rounded-full bg-avisdoc-ink px-3 py-1.5 text-[11.5px] font-bold text-white">
+            Contrôler
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  // ── Historique ──────────────────────────────────────────────────────────────────
+  const histVisible = histOuvert ? historique : historique.slice(0, 4);
+  const initiales = `${(i.prenom || "?")[0] ?? ""}${(i.nom || "")[0] ?? ""}`.toUpperCase();
+  const btnSecondaire = "inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[12.5px] font-semibold text-avisdoc-ink transition-colors hover:bg-muted disabled:opacity-50";
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Link to="/requerants" className="inline-flex items-center gap-1.5 self-start text-[13px] font-semibold text-muted-foreground transition-colors hover:text-avisdoc-ink">
+        <ArrowLeft className="size-4" /> Requérants
+      </Link>
+
+      {/* En-tête : identité, état, actions, parcours */}
+      <Card className="flex flex-col gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-avisdoc-teal-soft text-[18px] font-bold text-avisdoc-sage">
+              {initiales}
             </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{i.prenom} {i.nom}</h1>
+                <Badge className={ETAT_BADGE[i.etat]}>{ETAT_LABEL[i.etat]}</Badge>
+                {eligible && <Badge className="bg-emerald-100 text-emerald-700">Éligible à l'affectation</Badge>}
+              </div>
+              <div className="mt-1 text-[13px] text-muted-foreground">
+                {[i.profession, i.rpps && `RPPS ${i.rpps}`, i.ville, i.createdAt && `inscrit(e) le ${frDate(i.createdAt)}`].filter(Boolean).join(" · ")}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {terminal && (
+              <button type="button" onClick={() => void reinitialiser()} className={btnSecondaire}>
+                <RotateCcw className="size-3.5" /> Réinitialiser
+              </button>
+            )}
+            {possible.renvoyer && (
+              <button type="button" onClick={() => void renvoyer()} disabled={occupe} title="Renvoyer le lien de connexion par e-mail" className={btnSecondaire}>
+                <Mail className="size-3.5" /> Renvoyer le lien
+              </button>
+            )}
+            {possible.suspendre && (
+              <button type="button" onClick={() => setAction("suspendre")} className={btnSecondaire}>
+                <Ban className="size-3.5" /> Suspendre
+              </button>
+            )}
+            {possible.refuser && (
+              <button type="button" onClick={() => setAction("refuser")} className={btnSecondaire}>
+                <XCircle className="size-3.5" /> Refuser
+              </button>
+            )}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMenuOuvert((o) => !o)}
+                aria-expanded={menuOuvert}
+                aria-label="Plus d'actions"
+                className={cn(btnSecondaire, "w-9 justify-center px-0")}
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+              {menuOuvert && (
+                <>
+                  <button type="button" aria-label="Fermer le menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuOuvert(false)} />
+                  <div className="absolute right-0 z-20 mt-1.5 flex w-52 flex-col overflow-hidden rounded-xl border border-border bg-card py-1 shadow-soft">
+                    {possible.resilier && (
+                      <button type="button" onClick={() => { setMenuOuvert(false); setAction("resilier"); }} className="px-4 py-2.5 text-left text-[13px] text-avisdoc-ink hover:bg-muted">
+                        Résilier
+                      </button>
+                    )}
+                    <button type="button" onClick={() => { setMenuOuvert(false); void supprimer(); }} disabled={occupe} className="inline-flex items-center gap-2 px-4 py-2.5 text-left text-[13px] text-avisdoc-coral hover:bg-muted disabled:opacity-50">
+                      <Trash2 className="size-3.5" /> Supprimer le profil
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <ol aria-label="Parcours du requérant" className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-5">
+          {etapes.map((e, k) => (
+            <li key={e.nom} className="flex flex-col gap-2">
+              <div className={cn("h-1.5 rounded-full", e.fait ? "bg-avisdoc-teal" : k === enCours && !terminal ? "bg-avisdoc-coral" : "bg-border")} />
+              <div className={cn("text-[12.5px] font-semibold", e.fait || k === enCours ? "text-avisdoc-ink" : "text-muted-foreground")}>
+                {e.nom}
+                {e.detail && <span className="font-normal text-muted-foreground"> · {e.detail}</span>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      {/* Prochaine action */}
+      {prochaine && (
+        <section aria-labelledby="prochaine-action" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-avisdoc-ink px-5 py-4 text-white sm:px-6">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">Prochaine action</div>
+            <h2 id="prochaine-action" className="mt-0.5 text-[16.5px] font-semibold">{prochaine.titre}</h2>
+            {prochaine.detail && <p className="mt-0.5 text-[13px] text-slate-300">{prochaine.detail}</p>}
+          </div>
+          {prochaine.bouton && (
+            <button
+              type="button"
+              onClick={prochaine.bouton.onClick}
+              disabled={prochaine.bouton.disabled}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-avisdoc-teal px-5 text-[14px] font-bold text-white disabled:opacity-50"
+            >
+              {i.etat === "pret_a_signer" && !aControler.length && <FileSignature className="size-4" />}
+              {i.etat === "suspendue" && !aControler.length && <CheckCircle2 className="size-4" />}
+              {prochaine.bouton.label}
+            </button>
           )}
-        </Card>
+        </section>
+      )}
+
+      <div className="flex flex-wrap items-start gap-5">
+        {/* Colonne principale */}
+        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
+          <Card className="p-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <SectionLabel className="mb-0">Pièces du dossier</SectionLabel>
+              <button type="button" onClick={() => setAjoutOuvert((o) => !o)} className="rounded-full border border-dashed border-border px-3 py-1.5 text-[12px] font-semibold text-avisdoc-ink hover:bg-muted">
+                {ajoutOuvert ? "Fermer" : "+ Ajouter une pièce"}
+              </button>
+            </div>
+            {dernieres.length === 0 ? (
+              <p className="text-[13px] italic text-muted-foreground">Aucune pièce déposée.</p>
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-border">
+                {dernieres.map((p) => <LignePiece key={p.id} p={p} />)}
+              </div>
+            )}
+            {anciennes.length > 0 && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-[12.5px] font-semibold text-muted-foreground">Versions précédentes ({anciennes.length})</summary>
+                <div className="mt-2 overflow-hidden rounded-xl border border-border opacity-80">
+                  {anciennes.map((p) => <LignePiece key={p.id} p={p} ancienne />)}
+                </div>
+              </details>
+            )}
+            {ajoutOuvert && <AjoutPiece inscriptionId={i.id} onDone={() => { setAjoutOuvert(false); void charger(); }} />}
+          </Card>
+
+          <Card className="p-5">
+            <SectionLabel className="mb-3">Formation et quiz</SectionLabel>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Indicateur
+                titre="Vidéo de formation"
+                valeur={formationEnLigne() ? `${i.formationVideoVueLe ? 100 : i.formationVideoCouverture ?? 0} %` : "—"}
+                progression={formationEnLigne() ? (i.formationVideoVueLe ? 100 : i.formationVideoCouverture ?? 0) : 0}
+                detail={!formationEnLigne() ? "Pas encore en ligne" : i.formationVideoVueLe ? `Validée le ${frDate(i.formationVideoVueLe)}` : "Pas encore validée"}
+              />
+              <Indicateur
+                titre="Quiz"
+                valeur={i.quizTotal ? `${i.quizScore ?? 0} / ${i.quizTotal}` : "—"}
+                progression={i.quizTotal ? Math.round(((i.quizScore ?? 0) / i.quizTotal) * 100) : 0}
+                detail={i.quizReussiLe
+                  ? `Réussi le ${frDate(i.quizReussiLe)}${quiz.length > 1 ? ` · ${quiz.length} essais` : ""}`
+                  : i.quizTentatives ? `Non réussi · ${i.quizTentatives} essai(s)` : "Pas encore passé"}
+                alerte={!i.quizReussiLe && !!i.quizTentatives}
+              />
+              <Indicateur
+                titre="Documents de formation"
+                valeur={FORMATION.pdfs.length ? `${FORMATION.pdfs.filter((d) => i.formationPdfsVus?.[d.id]).length} / ${FORMATION.pdfs.length}` : "—"}
+                progression={FORMATION.pdfs.length ? Math.round((FORMATION.pdfs.filter((d) => i.formationPdfsVus?.[d.id]).length / FORMATION.pdfs.length) * 100) : 0}
+                detail={FORMATION.pdfs.length ? "ouverts" : "Aucun PDF en ligne"}
+              />
+            </div>
+          </Card>
+
+          <Card className="p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <SectionLabel className="mb-0">Journées</SectionLabel>
+              {journees.length > 0 && (
+                <span className="text-[12.5px] text-muted-foreground">
+                  {journees.length} suivie{journees.length > 1 ? "s" : ""}
+                  {crManquants.length > 0 && ` · ${crManquants.length} compte${crManquants.length > 1 ? "s" : ""} rendu${crManquants.length > 1 ? "s" : ""} manquant${crManquants.length > 1 ? "s" : ""}`}
+                </span>
+              )}
+            </div>
+            {journees.length === 0 ? (
+              <p className="text-[13px] italic text-muted-foreground">Aucun compte rendu ni facture pour l'instant.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-border">
+                <table className="w-full min-w-[620px] border-collapse text-[13px]">
+                  <thead>
+                    <tr className="bg-muted/50 text-left text-[12px] text-muted-foreground">
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Date</th>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Client · lieu</th>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Compte rendu</th>
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Facture</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {journees.map((j) => (
+                      <tr key={j.id} className="border-t border-border/60 align-top">
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-avisdoc-ink">{frDate(j.date)}</td>
+                        <td className="px-4 py-3">{[j.client, j.lieu].filter(Boolean).join(" · ") || "—"}</td>
+                        <td className="px-4 py-3">
+                          {j.cr ? (
+                            <>
+                              <Badge className={j.cr.realisee ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}>
+                                {j.cr.realisee
+                                  ? `${j.cr.deroulement ? DEROULEMENT_LABEL[j.cr.deroulement] : "Reçu"}${j.cr.personnesVues != null ? ` · ${j.cr.personnesVues} pers.` : ""}`
+                                  : "Annulée"}
+                              </Badge>
+                              <div className="mt-1 text-[12px] text-muted-foreground">
+                                {j.cr.realisee
+                                  ? `${j.cr.dossiersTransmis ?? "?"} dossier(s) transmis · matériel ${j.cr.materielOk ? "OK" : "en défaut"}`
+                                  : ""}
+                                {j.cr.commentaire && <span className="block text-avisdoc-ink">« {j.cr.commentaire} »</span>}
+                              </div>
+                            </>
+                          ) : j.date > today ? (
+                            <span className="text-muted-foreground">À venir</span>
+                          ) : (
+                            <Badge className="bg-rose-100 text-rose-700">Manquant{j.crRappels ? ` · relancé ${j.crRappels}×` : ""}</Badge>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {j.facturePath ? (
+                            <button type="button" onClick={() => void ouvrirFacture(j.facturePath!)} className="inline-flex items-center gap-1 font-semibold text-avisdoc-teal hover:underline">
+                              <Download className="size-3.5" /> Télécharger
+                            </button>
+                          ) : (
+                            <span className="text-muted-foreground">Non déposée</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+
+        {/* Colonne latérale */}
+        <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+          <Card className="p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <SectionLabel className="mb-0">Informations</SectionLabel>
+              <Badge className={i.infosCompletes ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-700"}>
+                {i.infosCompletes ? "Complètes" : "À compléter"}
+              </Badge>
+            </div>
+            <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] gap-x-3 gap-y-2 text-[13px]">
+              <Info k="Civilité" v={i.civilite} />
+              <Info k="E-mail" v={i.email} />
+              <Info k="Téléphone" v={i.telephone} />
+              <Info k="Naissance" v={[i.dateNaissance && frDate(i.dateNaissance), i.lieuNaissance].filter(Boolean).join(" · ")} />
+              <Info k="Lieu d'exercice" v={lieuExercice} />
+              <Info k="Identité" v={i.identiteSource === "psc" ? "Pro Santé Connect" : i.identiteSource === "secours" ? "Voie de secours" : ""} />
+              <Info k="Assurance RCP" v={[i.rcpAssureur, i.rcpPolice && `n° ${i.rcpPolice}`, i.rcpDateFin && `jusqu'au ${frDate(i.rcpDateFin)}`].filter(Boolean).join(" · ")} />
+              {i.motif && <Info k="Motif" v={<span className="text-avisdoc-coral">{i.motif}</span>} />}
+            </dl>
+          </Card>
+
+          <Card className="p-5">
+            <SectionLabel className="mb-2">Contrat</SectionLabel>
+            {contrats.length === 0 ? (
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                {i.etat === "pret_a_signer"
+                  ? "Dossier complet : le contrat peut être envoyé (bandeau « Prochaine action »)."
+                  : "Signature électronique (Yousign) une fois les pièces validées, la formation suivie et le quiz réussi."}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {contrats.map((c) => {
+                  const label = c.statut === "signe" ? "Signé" : c.statut === "refuse" ? "Refusé" : c.statut === "expire" ? "Expiré" : "Envoyé";
+                  const badge = c.statut === "signe" ? "bg-emerald-100 text-emerald-700" : c.statut === "refuse" ? "bg-rose-100 text-rose-700" : c.statut === "expire" ? "bg-orange-100 text-orange-700" : "bg-indigo-100 text-indigo-700";
+                  return (
+                    <div key={c.id} className="rounded-xl border border-border/70 p-3">
+                      <div className="flex items-center gap-2 text-[13px]">
+                        <span className="font-semibold text-avisdoc-ink">Convention {c.modeleVersion}</span>
+                        <Badge className={badge}>{label}</Badge>
+                      </div>
+                      <div className="mt-1 text-[12px] text-muted-foreground">
+                        Envoyé le {frDate(c.envoyeLe)}{c.signeLe ? ` · signé le ${frDate(c.signeLe)}` : ""}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {c.statut === "envoye" && c.signUrl && (
+                          <a href={c.signUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                            <ExternalLink className="size-3" /> Lien de signature
+                          </a>
+                        )}
+                        {c.signedPath && (
+                          <button type="button" onClick={() => void telechargerContrat(c.signedPath!)} className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-[11.5px] font-bold text-white">
+                            <Download className="size-3" /> Contrat signé
+                          </button>
+                        )}
+                        {c.preuvePath && (
+                          <button type="button" onClick={() => void telechargerContrat(c.preuvePath!)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                            <Download className="size-3" /> Preuve
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <SectionLabel className="mb-0">Historique</SectionLabel>
+              {historique.length > 4 && (
+                <button type="button" onClick={() => setHistOuvert((o) => !o)} aria-expanded={histOuvert} className="text-[12.5px] font-semibold text-avisdoc-teal hover:underline">
+                  {histOuvert ? "Réduire" : `Tout voir (${historique.length})`}
+                </button>
+              )}
+            </div>
+            {historique.length === 0 ? (
+              <p className="text-[13px] italic text-muted-foreground">Aucun événement.</p>
+            ) : (
+              <ol className="flex flex-col gap-3">
+                {histVisible.map((h) => {
+                  const d = (h.detail ?? {}) as Record<string, unknown>;
+                  const detail = (d.erreur ?? d.manquants ?? d.motif) as string | undefined;
+                  const echec = h.action === "contrat_echec" || h.action === "contrat_bloque" || h.action === "lien_echec";
+                  return (
+                    <li key={h.id} className="grid grid-cols-[10px_minmax(0,1fr)] gap-2.5 text-[13px]">
+                      <span aria-hidden="true" className={cn("mt-1.5 size-2 rounded-full", echec ? "bg-avisdoc-coral" : "bg-avisdoc-teal")} />
+                      <div className="min-w-0">
+                        <div className={cn("font-semibold", echec ? "text-avisdoc-coral" : "text-avisdoc-ink")}>{ACTION_HISTORIQUE[h.action] ?? h.action}</div>
+                        <div className="text-[12px] text-muted-foreground">
+                          {new Date(h.at).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                          {h.acteur && ` · ${h.acteur}`}
+                        </div>
+                        {detail && <div className={cn("break-words text-[12px]", echec ? "text-avisdoc-coral" : "text-muted-foreground")}>{detail}</div>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </Card>
+        </aside>
       </div>
 
       {controle && (
