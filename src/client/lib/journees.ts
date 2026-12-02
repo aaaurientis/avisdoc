@@ -27,6 +27,8 @@ export interface ListeJournees {
   aujourdhui?: string;
   erreur?: string;
   erreurStats?: string;
+  /** Moyenne AvisDoc (toutes les journées de la plateforme), en référence. */
+  moyenne?: Moyenne | null;
 }
 
 async function appeler<T>(body: Record<string, unknown>): Promise<T> {
@@ -66,3 +68,19 @@ export const journeesRepo = {
     return (await appeler<{ url: string | null }>({ action: "logo" })).url;
   },
 };
+
+export interface Moyenne { renseignes: number; pConsultation: number; pExerese: number; pOrientation: number }
+
+export interface BilanPeriode {
+  du: string;
+  au: string;
+  journees: { date: string; lieu: string; avis: number }[];
+  avis: number;
+  resultats: { renseignes: number; nonIndispensable: number; consultation: number; exerese: number } | null;
+  delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number } | null;
+}
+
+/** Bilan agrégé d'une période (bornes incluses, vides = sans borne). */
+export async function bilanPeriode(du: string, au: string): Promise<{ client: string; bilan: BilanPeriode; moyenne: Moyenne | null }> {
+  return appeler({ action: "bilan", du, au });
+}

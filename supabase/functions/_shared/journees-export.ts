@@ -362,3 +362,67 @@ export function statsJournee(j: JourneeClient, index: Map<string, AvisBrut[]>): 
     : null;
   return { avis: avis.length, resultats: avis.length > SEUIL_AIPD ? r : null, delaiMedianH: mediane };
 }
+
+// ── Moyenne AvisDoc et bilan d'une période (espace client) ──────────────────
+
+type Issue = "non" | "consultation" | "exerese" | null;
+const issue = (reco: string): Issue =>
+  /ex[eé]r[eè]se/.test(reco) ? "exerese" : /non indispensable/.test(reco) ? "non" : /consultation/.test(reco) ? "consultation" : null;
+
+/** Répartition en % des avis dont la recommandation est renseignée. */
+export interface Moyenne { renseignes: number; pConsultation: number; pExerese: number; pOrientation: number }
+
+function repartir(avis: AvisBrut[]) {
+  const r = { renseignes: 0, non: 0, consultation: 0, exerese: 0 };
+  for (const a of avis) {
+    const i = issue(a.reco);
+    if (!i) continue;
+    r.renseignes++;
+    r[i]++;
+  }
+  return r;
+}
+
+/** Moyenne AvisDoc : tous les avis rendus lors des journées de dépistage (toute la plateforme). */
+export function moyenneAvisdoc(index: Map<string, AvisBrut[]>): Moyenne | null {
+  const r = repartir([...index.values()].flat());
+  if (!r.renseignes) return null;
+  const p = (n: number) => (n / r.renseignes) * 100;
+  return { renseignes: r.renseignes, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };
+}
+
+export interface BilanPeriode {
+  du: string;
+  au: string;
+  journees: { date: string; lieu: string; avis: number }[];
+  avis: number;
+  /** null si ≤ SEUIL_AIPD avis sur la période. */
+  resultats: { renseignes: number; nonIndispensable: number; consultation: number; exerese: number } | null;
+  /** null si trop peu de délais mesurés. */
+  delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number } | null;
+}
+
+/** Bilan agrégé des journées passées comprises entre `du` et `au` (bornes incluses, vides = sans borne). */
+export function bilanPeriode(js: JourneeClient[], index: Map<string, AvisBrut[]>, du: string, au: string): BilanPeriode {
+  const retenues = js.filter((j) => (!du || j.date >= du) && (!au || j.date <= au));
+  const lignes = retenues.map((j) => ({ j, avis: j.numeros.flatMap((n) => index.get(cleExpertise(j.date, j.lieu, n)) ?? []) }));
+  const tous = lignes.flatMap((l) => l.avis);
+  const r = repartir(tous);
+  const delais = tous.map((a) => a.delaiH).filter((x): x is number => x !== null).sort((a, b) => a - b);
+  const m = delais.length;
+  return {
+    du,
+    au,
+    journees: lignes.map((l) => ({ date: l.j.date, lieu: l.j.lieu, avis: l.avis.length })),
+    avis: tous.length,
+    resultats: tous.length > SEUIL_AIPD ? { renseignes: r.renseignes, nonIndispensable: r.non, consultation: r.consultation, exerese: r.exerese } : null,
+    delais: m > SEUIL_AIPD
+      ? {
+          mesures: m,
+          medianeH: m % 2 ? delais[(m - 1) / 2] : (delais[m / 2 - 1] + delais[m / 2]) / 2,
+          sous24h: delais.filter((d) => d <= 24).length,
+          sous48h: delais.filter((d) => d <= 48).length,
+        }
+      : null,
+  };
+}

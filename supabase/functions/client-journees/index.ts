@@ -4,6 +4,7 @@
 //   liste            → ses journées (dernière extraction S3, rattachées par le nom du client),
 //                      fiche logistique de chacune, stats des journées passées (expertises).
 //   fiche            { cle, fiche } → enregistre la fiche logistique d'une journée À VENIR.
+//   bilan            { du, au } → bilan agrégé des journées passées de la période (rapport PDF).
 //   logo             → lien signé (1 h) du logo du client, pour l'en-tête de l'espace.
 //
 // Le client n'écrit jamais en direct : tout passe par ici (service_role). Les statistiques
@@ -13,7 +14,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  lireExpertisesParJournee, lireJourneesClient, s3Configure, statsJournee, type JourneeClient,
+  bilanPeriode, lireExpertisesParJournee, lireJourneesClient, moyenneAvisdoc, s3Configure, statsJournee, type JourneeClient,
 } from "../_shared/journees-export.ts";
 import { champsFiges, nettoyerFiche, type Fiche } from "../_shared/fiche-logistique.ts";
 
@@ -77,10 +78,12 @@ serve(async (req) => {
       const ficheDe = new Map((fiches ?? []).map((f: any) => [f.cle, f]));
       const passees = journees.some((j) => j.date < today);
       let index = new Map();
+      let moyenne = null;
       let erreurStats: string | undefined;
       if (passees) {
         try {
           index = await lireExpertisesParJournee();
+          moyenne = moyenneAvisdoc(index);
         } catch (e) {
           console.error(e);
           erreurStats = "Statistiques indisponibles pour le moment.";
@@ -90,6 +93,7 @@ serve(async (req) => {
         client: client.company,
         aujourdhui: today,
         erreurStats,
+        moyenne,
         journees: journees.map((j) => ({
           cle: j.cle,
           date: j.date,
@@ -104,6 +108,15 @@ serve(async (req) => {
           stats: j.date < today && !erreurStats ? statsJournee(j, index) : null,
         })),
       });
+    }
+
+    if (body.action === "bilan") {
+      const jour = /^\d{4}-\d{2}-\d{2}$/;
+      const du = jour.test(String(body.du ?? "")) ? String(body.du) : "";
+      const au = jour.test(String(body.au ?? "")) ? String(body.au) : "";
+      const index = await lireExpertisesParJournee();
+      const bilan = bilanPeriode(journees.filter((j) => j.date < today), index, du, au);
+      return json({ client: client.company, bilan, moyenne: moyenneAvisdoc(index) });
     }
 
     if (body.action === "fiche") {
