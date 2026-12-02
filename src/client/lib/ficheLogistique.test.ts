@@ -29,3 +29,12 @@ describe("fiche logistique", () => {
       .toBe(cleJournee("2026-12-10", "societe generale", "salle des fetes 58700 premery"));
   });
 });
+
+describe("champs figés", () => {
+  it("entreprise et date viennent de la journée", async () => {
+    const { champsFiges, FICHE_LOGISTIQUE } = await import("../../../supabase/functions/_shared/fiche-logistique");
+    expect(champsFiges("VIABEEZ", "2026-12-03")).toEqual({ entreprise: "VIABEEZ", dates: "jeudi 3 décembre 2026" });
+    const figes = FICHE_LOGISTIQUE.flatMap((s) => s.champs).filter((c) => c.fige).map((c) => c.cle);
+    expect(figes).toEqual(["entreprise", "dates"]);
+  });
+});

@@ -12,7 +12,7 @@ import ExpertisesJournee, { useAvisDeLaJournee } from "./ExpertisesJournee";
 import { toast } from "sonner";
 import { FormulaireFiche, VueFiche } from "../../components/FicheLogistique";
 import { cleDe, enregistrerFiche, useFichesLogistiques } from "../../data/logistiqueRepo";
-import { ficheComplete, type Fiche } from "../../../../supabase/functions/_shared/fiche-logistique";
+import { champsFiges, ficheComplete, type Fiche } from "../../../../supabase/functions/_shared/fiche-logistique";
 import { cn } from "@/lib/utils";
 import NomPro, { nomPro } from "../../components/NomPro";
 import { affichageStats } from "../../lib/masquage";
@@ -285,7 +285,10 @@ function BlocFicheLogistique({ j, fiche }: { j: JourneeDepistage; fiche: Fiche |
           <FormulaireFiche
             avisdoc
             occupe={occupe}
-            initiale={fiche ?? { entreprise: j.client, adresse: j.lieu, salle: j.salle, acces: j.acces, contactNom: j.contactNom, contactTel: j.contactTel, contactEmail: j.contactEmail }}
+            initiale={{
+              ...(fiche ?? { adresse: j.lieu, salle: j.salle, acces: j.acces, contactNom: j.contactNom, contactTel: j.contactTel, contactEmail: j.contactEmail }),
+              ...champsFiges(String(fiche?.entreprise || j.client), j.date),
+            }}
             onEnregistrer={(f) => void enregistrer(f)}
             onAnnuler={() => setOuvert(false)}
           />

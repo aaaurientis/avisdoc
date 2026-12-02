@@ -7,7 +7,7 @@ import { Card, Modal, PageHeader, SectionLabel } from "../../admin/components/ui
 import { FormulaireFiche } from "../../admin/components/FicheLogistique";
 import { cn } from "@/lib/utils";
 import { journeesRepo, type JourneeClient, type ListeJournees } from "../lib/journees";
-import { ficheComplete, SEUIL_AIPD, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
+import { champsFiges, ficheComplete, SEUIL_AIPD, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
 
 const JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
@@ -252,12 +252,9 @@ export function Journees({ clientNom }: { clientNom: string }) {
             </p>
           </div>
           <FormulaireFiche
-            initiale={edition.fiche ?? {
-              entreprise: clientNom,
-              adresse: edition.lieu,
-              dates: dateLongue(edition.date),
-              salle: edition.salle,
-              acces: edition.acces,
+            initiale={{
+              ...(edition.fiche ?? { adresse: edition.lieu, salle: edition.salle, acces: edition.acces }),
+              ...champsFiges(clientNom, edition.date),
             }}
             occupe={occupe}
             onEnregistrer={(f) => void enregistrer(f)}

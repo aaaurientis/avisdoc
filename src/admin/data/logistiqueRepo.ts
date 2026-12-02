@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { supabaseAdmin as sb } from "./supabaseAdmin";
 import { ADMIN_BACKEND } from "../lib/config";
-import { cleJournee, nettoyerFiche, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
+import { champsFiges, cleJournee, nettoyerFiche, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
 import type { JourneeDepistage } from "../lib/journees";
 
 export interface FicheEnregistree {
@@ -57,7 +57,9 @@ export function useFichesLogistiques(): Map<string, FicheEnregistree> {
 /** Enregistre la fiche d'une journée (AvisDoc : tous les champs, IDEL compris). */
 export async function enregistrerFiche(j: JourneeDepistage, fiche: Fiche, par: string, clientId: string | null = null): Promise<void> {
   const cle = cleDe(j);
-  const propre = nettoyerFiche(fiche, {}, true);
+  // Entreprise et date : celles de la fiche si le client l'a remplie (nom de l'espace), sinon de l'extraction.
+  const figes = champsFiges(String(fiche.entreprise || j.client), j.date);
+  const propre = { ...nettoyerFiche(fiche, {}, true), ...figes };
   const maj_le = new Date().toISOString();
   const { error } = await sb.from("admin_journee_logistique").upsert({
     cle, date: j.date, lieu: j.lieu, fiche: propre, maj_par: par, maj_le,
