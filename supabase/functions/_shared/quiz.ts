@@ -1,8 +1,8 @@
 // Quiz des requérants — SERVEUR UNIQUEMENT (les bonnes réponses ne doivent pas partir dans
 // le navigateur : le portail reçoit les questions sans réponse, la correction se fait ici).
 //
-// À REMPLIR avec les questions fournies par AvisDoc. Tant que la liste est vide, l'étape
-// « Quiz » affiche « en préparation » et ne bloque pas le contrat.
+// Questions PROVISOIRES (test du parcours) : à remplacer par les questions fournies par
+// AvisDoc. Une liste vide met l'étape « Quiz » « en préparation » et ne bloque pas le contrat.
 
 export interface QuestionQuiz {
   /** Identifiant stable (sert à enregistrer les réponses). */
@@ -15,7 +15,24 @@ export interface QuestionQuiz {
 
 export const QUIZ: { questions: QuestionQuiz[]; seuilPourcent: number } = {
   questions: [
-    // { id: "q1", question: "…", choix: ["…", "…", "…"], bonne: 1 },
+    {
+      id: "test-1",
+      question: "Sur quelle plateforme les dossiers de téléexpertise sont-ils transmis ?",
+      choix: ["Par e-mail", "Sur app.avisdoc.fr", "Par courrier"],
+      bonne: 1,
+    },
+    {
+      id: "test-2",
+      question: "Que faut-il remplir à la fin de chaque journée programmée ?",
+      choix: ["Le compte rendu de la journée", "Rien", "Un nouveau contrat"],
+      bonne: 0,
+    },
+    {
+      id: "test-3",
+      question: "Combien de temps une attestation URSSAF est-elle valable ?",
+      choix: ["1 mois", "6 mois", "5 ans"],
+      bonne: 1,
+    },
   ],
   /** Score minimum pour réussir, en pourcentage de bonnes réponses. */
   seuilPourcent: 80,

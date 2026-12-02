@@ -32,6 +32,9 @@ describe("quiz", () => {
     QUIZ.questions = sauvegarde;
   });
   it("sans question, personne ne réussit", () => {
+    const sauvegarde = QUIZ.questions;
+    QUIZ.questions = [];
     expect(corriger({}).reussi).toBe(false);
+    QUIZ.questions = sauvegarde;
   });
 });
