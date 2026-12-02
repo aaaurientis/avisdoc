@@ -10,7 +10,7 @@ import Carte from "../components/Carte";
 
 export default function Quiz({ i, onChange }: { i: ReqInscription; onChange: () => void }) {
   const [etat, setEtat] = useState<QuizEtat | null>(null);
-  const [reponses, setReponses] = useState<Record<string, number>>({});
+  const [reponses, setReponses] = useState<Record<string, number | number[]>>({});
   const [resultat, setResultat] = useState<QuizResultat | null>(null);
   const [busy, setBusy] = useState(false);
   const [ouvert, setOuvert] = useState(false);
@@ -30,7 +30,20 @@ export default function Quiz({ i, onChange }: { i: ReqInscription; onChange: () 
 
   const reussi = !!i.quizReussiLe;
   const bloque = formationEnLigne() && !i.formationTermineeLe;
-  const complet = etat.questions.every((q) => reponses[q.id] !== undefined);
+  const complet = etat.questions.every((q) => {
+    const r = reponses[q.id];
+    return Array.isArray(r) ? r.length > 0 : r !== undefined;
+  });
+  const coche = (id: string, k: number) => {
+    const r = reponses[id];
+    return Array.isArray(r) ? r.includes(k) : r === k;
+  };
+  const basculer = (id: string, k: number, multiple: boolean) =>
+    setReponses((prev) => {
+      if (!multiple) return { ...prev, [id]: k };
+      const actuel = Array.isArray(prev[id]) ? (prev[id] as number[]) : [];
+      return { ...prev, [id]: actuel.includes(k) ? actuel.filter((x) => x !== k) : [...actuel, k] };
+    });
 
   const soumettre = async () => {
     setBusy(true);
@@ -75,10 +88,11 @@ export default function Quiz({ i, onChange }: { i: ReqInscription; onChange: () 
           {etat.questions.map((q, n) => (
             <fieldset key={q.id}>
               <legend className="text-[14px] font-semibold text-avisdoc-ink">{n + 1}. {q.question}</legend>
+              {q.multiple && <p className="mt-0.5 text-[12px] text-muted-foreground">Plusieurs réponses possibles.</p>}
               <div className="mt-2 flex flex-col gap-1.5">
                 {q.choix.map((c, k) => (
-                  <label key={k} className={cn("flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 text-[13.5px]", reponses[q.id] === k ? "border-avisdoc-teal bg-avisdoc-teal/5" : "border-border")}>
-                    <input type="radio" name={q.id} checked={reponses[q.id] === k} onChange={() => setReponses((r) => ({ ...r, [q.id]: k }))} className="mt-0.5" />
+                  <label key={k} className={cn("flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 text-[13.5px]", coche(q.id, k) ? "border-avisdoc-teal bg-avisdoc-teal/5" : "border-border")}>
+                    <input type={q.multiple ? "checkbox" : "radio"} name={q.id} checked={coche(q.id, k)} onChange={() => basculer(q.id, k, q.multiple)} className="mt-0.5" />
                     <span>{c}</span>
                   </label>
                 ))}
