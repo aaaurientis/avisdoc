@@ -257,7 +257,8 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
           {(terminal || i.etat === "suspendue") && (
             <div className={cn("mt-6 rounded-2xl p-4 text-[14px]", i.etat === "suspendue" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-800")}>
               {i.etat === "suspendue" ? "Inscription suspendue — mettez à jour la pièce concernée ci-dessous." : "Inscription clôturée."}
-              {i.motif && <div className="mt-1 text-[13px] opacity-80">Motif : {i.motif}</div>}
+              {/* Le motif d'un refus ou d'une clôture est interne à l'équipe : seul celui d'une suspension est montré. */}
+              {i.etat === "suspendue" && i.motif && <div className="mt-1 text-[13px] opacity-80">Motif : {i.motif}</div>}
             </div>
           )}
 
