@@ -8,6 +8,7 @@ import Login from "./pages/Login";
 import ReseauDepartements from "./pages/ReseauDepartements";
 import ReseauDepartement from "./pages/ReseauDepartement";
 import Dashboard from "./pages/Dashboard";
+import EspacesClients, { EspaceClientFiche } from "./pages/EspacesClients";
 import Crm from "./pages/Crm";
 import CrmSynthese from "./pages/CrmSynthese";
 import Merx from "./pages/Merx";
@@ -187,6 +188,8 @@ function Gate() {
           {/* Anciennes adresses (avant le 02/12/2026) : /infirmieres → /requerants. */}
           <Route path="/infirmieres" element={<Navigate to="/requerants" replace />} />
           <Route path="/infirmieres/:id" element={<AncienneFicheRequerant />} />
+          <Route path="/espace-clients" element={<Garde module="clients"><EspacesClients /></Garde>} />
+          <Route path="/espace-clients/:id" element={<Garde module="clients"><EspaceClientFiche /></Garde>} />
           <Route path="/audit" element={<Garde module="admin"><Audit /></Garde>} />
           <Route path="/droits" element={<Garde module="admin"><Droits /></Garde>} />
           <Route path="/cles-mcp" element={<Garde module="admin"><ClesMcp /></Garde>} />

@@ -16,6 +16,7 @@ export type Module =
   | "crm_synthese" // CRM Synthèse : les CRM ensemble, en consultation seule
   | "sante" // Bloc Professionnels de Santé (ex-Contacts Médicaux : Requérants, Requis, Aval)
   | "journee" // Bloc Statistiques (ex-« Journée ») : journées de dépistage et expertises (bucket S3)
+  | "clients" // Menu Clients : espaces clients (client.avisdoc.fr)
   | "finance"
   | "documents"
   | "admin";
@@ -29,6 +30,7 @@ export const MODULES: { key: Module; label: string }[] = [
   { key: "crm_synthese", label: "CRM Synthèse" },
   { key: "sante", label: "Professionnels de Santé" },
   { key: "journee", label: "Statistiques" },
+  { key: "clients", label: "Clients (espaces clients)" },
   { key: "finance", label: "Finance" },
   { key: "documents", label: "Documents" },
   { key: "admin", label: "Admin" },
@@ -54,6 +56,7 @@ export const MODULES_DEFAUT: Module[] = [
   "commercial",
   "veille",
   "sante",
+  "clients",
   "finance",
   "documents",
 ];
