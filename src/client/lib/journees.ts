@@ -1,0 +1,68 @@
+// Journées du client connecté, fiche logistique et logo — fonction client-journees.
+import { supabase } from "./supabase";
+import type { Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
+
+export interface StatsJournee {
+  avis: number;
+  resultats: { nonIndispensable: number; consultation: number; exerese: number } | null;
+  delaiMedianH: number | null;
+}
+
+export interface JourneeClient {
+  cle: string;
+  date: string;
+  lieu: string;
+  salle: string;
+  acces: string;
+  contact: string;
+  creneaux: number;
+  passee: boolean;
+  fiche: Fiche | null;
+  ficheMajLe: string | null;
+  stats: StatsJournee | null;
+}
+
+export interface ListeJournees {
+  journees: JourneeClient[];
+  aujourdhui?: string;
+  erreur?: string;
+  erreurStats?: string;
+}
+
+async function appeler<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("client-journees", { body });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx) msg = ((await ctx.json()) as { error?: string }).error ?? msg;
+    } catch {
+      /* message générique */
+    }
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+let enCours: Promise<ListeJournees> | null = null;
+
+export const journeesRepo = {
+  /** Partagée entre les pages (Journées, E-mails) le temps de la session. */
+  liste(forcer = false): Promise<ListeJournees> {
+    if (forcer || !enCours) {
+      enCours = appeler<ListeJournees>({ action: "liste" }).catch((e) => {
+        enCours = null;
+        throw e;
+      });
+    }
+    return enCours;
+  },
+  async enregistrerFiche(cle: string, fiche: Fiche): Promise<Fiche> {
+    const r = await appeler<{ fiche: Fiche }>({ action: "fiche", cle, fiche });
+    enCours = null;
+    return r.fiche;
+  },
+  async logo(): Promise<string | null> {
+    return (await appeler<{ url: string | null }>({ action: "logo" })).url;
+  },
+};

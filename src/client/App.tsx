@@ -6,6 +6,7 @@ import { Login } from "./pages/Login";
 import { AuthConfirm } from "./pages/AuthConfirm";
 import { Bibliotheque } from "./pages/Bibliotheque";
 import { Emails } from "./pages/Emails";
+import { Journees } from "./pages/Journees";
 
 function Splash() {
   return (
@@ -60,6 +61,7 @@ export default function ClientApp() {
           }
         >
           <Route path="/" element={<Bibliotheque clientId={clientId} />} />
+          <Route path="/journees" element={<Journees clientNom={clientNom ?? ""} />} />
           <Route path="/emails" element={<Emails entreprise={clientNom ?? ""} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

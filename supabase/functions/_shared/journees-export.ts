@@ -9,10 +9,12 @@
 // rattachée (colonneEmail = false).
 
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
+import { cleJournee, SEUIL_AIPD } from "./fiche-logistique.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const BUCKET = env("JOURNEES_S3_BUCKET") || "avisdoc-exports";
 const PREFIXE = (env("JOURNEES_S3_PREFIX") || "journees-depistage/").replace(/^\/+/, "");
+const PREFIXE_EXPERTISES = (env("EXPERTISES_S3_PREFIX") || "expertises/").replace(/^\/+/, "");
 let region = env("AWS_REGION") || "eu-west-3";
 
 const base = () =>
@@ -57,12 +59,11 @@ function dateDansLeNom(key: string): string | null {
   return f ? `${f[3]}-${f[2]}-${f[1]}` : null;
 }
 
-/** La clé de l'extraction des journées la plus récente (hors fichiers d'expertises). */
-async function derniereExtraction(): Promise<string | null> {
+async function listerCsv(prefixe: string): Promise<{ key: string; modifie: string }[]> {
   const fichiers: { key: string; modifie: string }[] = [];
   let jeton = "";
   for (let page = 0; page < 20; page++) {
-    const p = new URLSearchParams({ "list-type": "2", "max-keys": "1000", prefix: PREFIXE });
+    const p = new URLSearchParams({ "list-type": "2", "max-keys": "1000", prefix: prefixe });
     if (jeton) p.set("continuation-token", jeton);
     const res = await s3(`/?${p}`);
     const xml = await res.text();
@@ -75,11 +76,34 @@ async function derniereExtraction(): Promise<string | null> {
     jeton = balise(xml, "NextContinuationToken");
     if (!jeton) break;
   }
+  return fichiers;
+}
+
+const dateFichier = (f: { key: string; modifie: string }) => dateDansLeNom(f.key) ?? f.modifie.slice(0, 10);
+const plusRecent = (liste: { key: string; modifie: string }[]) =>
+  [...liste].sort((a, b) => dateFichier(b).localeCompare(dateFichier(a)) || b.modifie.localeCompare(a.modifie))[0]?.key ?? null;
+
+/** La clé de l'extraction des journées la plus récente (hors fichiers d'expertises). */
+async function derniereExtraction(): Promise<string | null> {
+  const fichiers = await listerCsv(PREFIXE);
   const journees = fichiers.filter((f) => /journ/.test(nomDeFichier(f.key)));
   const liste = journees.length ? journees : fichiers.filter((f) => !/expertise/.test(nomDeFichier(f.key)));
-  const date = (f: { key: string; modifie: string }) => dateDansLeNom(f.key) ?? f.modifie.slice(0, 10);
-  liste.sort((a, b) => date(b).localeCompare(date(a)) || b.modifie.localeCompare(a.modifie));
-  return liste[0]?.key ?? null;
+  return plusRecent(liste);
+}
+
+/** La clé de l'extraction des expertises la plus récente (dossier des expertises, sinon fichiers « expertise »). */
+async function derniereExtractionExpertises(): Promise<string | null> {
+  const dossier = (await listerCsv(PREFIXE_EXPERTISES)).filter((f) => /expertise/i.test(f.key));
+  if (dossier.length) return plusRecent(dossier);
+  return plusRecent((await listerCsv(PREFIXE)).filter((f) => /expertise/.test(nomDeFichier(f.key))));
+}
+
+/** Lit un CSV du bucket : en-tête normalisé + lignes. */
+async function lireCsv(key: string): Promise<{ entete: string[]; corps: string[][] }> {
+  const res = await s3(`/${key.split("/").map(encodeURIComponent).join("/")}`);
+  if (!res.ok) throw new Error(`S3 ${res.status} sur ${key}`);
+  const [entete, ...corps] = decouperCsv(decoder(new Uint8Array(await res.arrayBuffer())));
+  return { entete: (entete ?? []).map((c) => normaliser(c).replace(/[@._-]/g, " ").replace(/\s+/g, " ")), corps };
 }
 
 function decoder(octets: Uint8Array): string {
@@ -169,8 +193,7 @@ export interface JourneeRequerant {
   acces: string;
 }
 
-export const cleJournee = (date: string, client: string, lieu: string) =>
-  `${date}|${normaliser(client)}|${normaliser(lieu)}`;
+export { cleJournee };
 
 export interface LectureExport {
   /** L'export a une colonne e-mail du requérant. */
@@ -218,4 +241,124 @@ export async function lireJourneesParEmail(): Promise<LectureExport> {
   }
   for (const l of parEmail.values()) l.sort((a, b) => a.date.localeCompare(b.date));
   return { colonneEmail: true, parEmail, fichier: key };
+}
+
+// ── Journées d'un client (espace client.avisdoc.fr) ──────────────────────────
+
+/** Nom de client comparable : sans accents, ponctuation ni forme juridique. */
+export const nomComparable = (s: string) =>
+  normaliser(s).replace(/[@._-]/g, " ").replace(/\b(sas|sasu|sa|sarl|eurl|sci|scop|groupe|group)\b/g, " ").replace(/\s+/g, " ").trim();
+
+/** L'extraction parle-t-elle de ce client ? Même nom, ou l'un contient l'autre (≥ 4 caractères). */
+export function memeClient(extraction: string, nomEspace: string): boolean {
+  const a = nomComparable(extraction);
+  const b = nomComparable(nomEspace);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const court = a.length < b.length ? a : b;
+  const long = a.length < b.length ? b : a;
+  return court.length >= 4 && ` ${long} `.includes(` ${court} `);
+}
+
+export interface JourneeClient {
+  /** Clé stable : date|client|lieu normalisés (une journée = un jour, un lieu). */
+  cle: string;
+  date: string;
+  client: string;
+  lieu: string;
+  salle: string;
+  acces: string;
+  contactNom: string;
+  contactTel: string;
+  contactEmail: string;
+  autres: string;
+  /** Numéros de journée du devis (plusieurs créneaux le même jour = plusieurs numéros). */
+  numeros: number[];
+  devis: string;
+}
+
+const COL = {
+  date: ["date evenement"], client: ["client"], lieu: ["lieu"], salle: ["salle"], acces: ["acces"],
+  contactNom: ["nom du contact"], contactTel: ["telephone du contact"], contactEmail: ["email du contact"],
+  autres: ["autres informations"], numero: ["numero journee"], devis: ["numero devis"],
+};
+
+/** Les journées de la dernière extraction dont le client correspond au nom de l'espace. */
+export async function lireJourneesClient(nomEspace: string): Promise<{ journees: JourneeClient[]; fichier: string | null }> {
+  const key = await derniereExtraction();
+  if (!key) return { journees: [], fichier: null };
+  const { entete, corps } = await lireCsv(key);
+  const i = Object.fromEntries(Object.entries(COL).map(([k, noms]) => [k, entete.findIndex((c) => noms.includes(c))])) as Record<keyof typeof COL, number>;
+  const cel = (l: string[], k: keyof typeof COL) => (i[k] < 0 ? "" : nettoyer(l[i[k]]));
+  const parCle = new Map<string, JourneeClient>();
+  for (const l of corps) {
+    const client = cel(l, "client");
+    const date = jourDe(cel(l, "date"));
+    if (!date || !memeClient(client, nomEspace)) continue;
+    const cle = cleJournee(date, client, cel(l, "lieu"));
+    const numero = Number(cel(l, "numero"));
+    const j = parCle.get(cle) ?? {
+      cle, date, client, lieu: cel(l, "lieu"), salle: cel(l, "salle"), acces: cel(l, "acces"),
+      contactNom: cel(l, "contactNom"), contactTel: cel(l, "contactTel"), contactEmail: cel(l, "contactEmail"),
+      autres: cel(l, "autres"), numeros: [], devis: cel(l, "devis"),
+    };
+    if (cel(l, "numero") && Number.isFinite(numero) && !j.numeros.includes(numero)) j.numeros.push(numero);
+    parCle.set(cle, j);
+  }
+  return { journees: [...parCle.values()].sort((a, b) => a.date.localeCompare(b.date)), fichier: key };
+}
+
+// ── Statistiques d'une journée passée (extraction des expertises) ───────────
+
+export { SEUIL_AIPD };
+
+export interface StatsJournee {
+  /** Avis rendus = personnes dépistées ayant fait l'objet d'une téléexpertise. */
+  avis: number;
+  /** Répartition des recommandations — null si ≤ SEUIL_AIPD dossiers. */
+  resultats: { nonIndispensable: number; consultation: number; exerese: number } | null;
+  /** Délai médian de réponse, en heures. */
+  delaiMedianH: number | null;
+}
+
+const cleExpertise = (date: string, lieu: string, numero: number | null) =>
+  `${date}|${normaliser(lieu).replace(/[@._-]/g, " ").replace(/\s+/g, " ")}|${numero ?? ""}`;
+
+interface AvisBrut { reco: string; delaiH: number | null }
+
+/** Les expertises de la dernière extraction, par clé date|lieu|numéro. */
+export async function lireExpertisesParJournee(): Promise<Map<string, AvisBrut[]>> {
+  const m = new Map<string, AvisBrut[]>();
+  const key = await derniereExtractionExpertises();
+  if (!key) return m;
+  const { entete, corps } = await lireCsv(key);
+  const col = (n: string) => entete.indexOf(n);
+  const [iDate, iLieu, iNum, iReco, iDelai] =
+    ["date evenement", "lieu", "numero journee", "recommandation", "delai de traitement h"].map(col);
+  for (const l of corps) {
+    const date = iDate < 0 ? "" : jourDe(l[iDate]);
+    const num = iNum < 0 ? "" : nettoyer(l[iNum]);
+    if (!date || !num || !Number.isFinite(Number(num))) continue;
+    const k = cleExpertise(date, iLieu < 0 ? "" : nettoyer(l[iLieu]), Number(num));
+    const d = iDelai < 0 ? "" : nettoyer(l[iDelai]).replace(",", ".");
+    const liste = m.get(k) ?? [];
+    liste.push({ reco: iReco < 0 ? "" : nettoyer(l[iReco]).toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null });
+    m.set(k, liste);
+  }
+  return m;
+}
+
+export function statsJournee(j: JourneeClient, index: Map<string, AvisBrut[]>): StatsJournee {
+  const avis = j.numeros.flatMap((n) => index.get(cleExpertise(j.date, j.lieu, n)) ?? []);
+  const r = { nonIndispensable: 0, consultation: 0, exerese: 0 };
+  for (const a of avis) {
+    if (/ex[eé]r[eè]se/.test(a.reco)) r.exerese++;
+    else if (/non indispensable/.test(a.reco)) r.nonIndispensable++;
+    else if (/consultation/.test(a.reco)) r.consultation++;
+  }
+  const delais = avis.map((a) => a.delaiH).filter((x): x is number => x !== null).sort((a, b) => a - b);
+  const mediane = delais.length
+    ? delais.length % 2 ? delais[(delais.length - 1) / 2] : (delais[delais.length / 2 - 1] + delais[delais.length / 2]) / 2
+    : null;
+  return { avis: avis.length, resultats: avis.length > SEUIL_AIPD ? r : null, delaiMedianH: mediane };
 }
