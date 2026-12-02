@@ -15,7 +15,7 @@ import { Card, PageHeader, SectionLabel } from "../components/ui";
 import { cn } from "@/lib/utils";
 import BoutonMicro from "../components/BoutonMicro";
 import PanneauRecherche from "./merx/PanneauRecherche";
-import { crmPourFiche } from "../lib/crm";
+import { crmPourFiche, useCrm } from "../lib/crm";
 
 interface Message {
   role: "user" | "assistant";
@@ -36,7 +36,17 @@ const ACCUEIL =
 const quand = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "";
 
-export default function Merx() {
+/**
+ * Chaque conversation reste dans son CRM (Olivier, 30/11). L'écran repart de zéro à chaque
+ * changement de CRM : rien de l'ancien (liste, conversation ouverte, réponse en retard)
+ * ne peut s'afficher dans le nouveau (relecture Codex).
+ */
+export default function MerxParCrm() {
+  const crm = useCrm() ?? "demarcher";
+  return <Merx key={crm} crm={crm} />;
+}
+
+function Merx({ crm }: { crm: string }) {
   const { user } = useAuth();
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -47,11 +57,13 @@ export default function Merx() {
   const [erreur, setErreur] = useState<string | null>(null);
   const finRef = useRef<HTMLDivElement>(null);
 
-  /** Les conversations de la personne. */
+
+  /** Les conversations de la personne, dans ce CRM. */
   const chargerLeContexte = useCallback(async () => {
     const { data: convs } = await supabaseAdmin
       .from("admin_merx_conversations")
       .select("id, title, messages, updated_at")
+      .eq("crm", crm)
       .order("updated_at", { ascending: false })
       .limit(30);
     const liste = (convs ?? []) as Conversation[];
@@ -66,7 +78,7 @@ export default function Merx() {
       if (derniere) setMessages((derniere.messages ?? []) as Message[]);
       return derniere ?? null;
     });
-  }, []);
+  }, [crm]);
 
   useEffect(() => {
     if (!user?.email) return;
