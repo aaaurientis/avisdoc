@@ -200,7 +200,7 @@ export default function Clients() {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 [&>*:first-child]:mb-0">
       <PageHeader
         title="Facturation"
         subtitle="Données Qonto — facturation par année et devis en cours. Montants HT."

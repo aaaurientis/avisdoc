@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Loader2, UserSearch } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight, Loader2 } from "lucide-react";
 import type { ContactType } from "../types";
 import { useAuth } from "../auth/AuthContext";
 import { useAdminData } from "../data/AdminDataContext";
@@ -9,6 +9,7 @@ import { delais, enJournee, parMois, type Expertise } from "../lib/expertises";
 import { todayISO } from "../lib/format";
 import { TYPE_DOT, typesDe } from "../lib/ui-tokens";
 import { Card, PageHeader, SectionLabel } from "../components/ui";
+import { Compteur, DeuxColonnes, Indicateur, LIEN_ACTION, ListeBordee, ProchaineAction, Section, Vide } from "../components/gabarit";
 import EncartJournees from "./journees/EncartTableauDeBord";
 import {
   DEPARTEMENTS,
@@ -70,11 +71,13 @@ export default function Dashboard() {
 
   const moisCourant = libelleMois(moisDe(new Date()));
 
+  const navigate = useNavigate();
+
   return (
-    <div>
+    <div className="flex flex-col gap-5 [&>*:first-child]:mb-0">
       <PageHeader title="Tableau de bord" subtitle={`Vue d'ensemble de l'activité — ${moisCourant}`} />
 
-      <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="hub-kpi-grid grid grid-cols-2 gap-3 lg:grid-cols-4">
         {peut("journee") ? <KpisAvis /> : (
           <>
             <Kpi label="Avis ce mois" value="—" foot="Réservé au droit « Statistiques »" />
@@ -83,50 +86,76 @@ export default function Dashboard() {
         )}
         {peut("sante") && <Kpi label="Contacts actifs" value={String(contacts.length)} foot={contactBreakdown} />}
         {peut("commercial") && (
-          <Kpi label="Relances à traiter" value={String(relances.total)} inverted foot={`${relances.overdue} en retard`} />
+          <Kpi
+            label="Relances à traiter"
+            value={String(relances.total)}
+            valueClass={relances.overdue ? "text-avisdoc-coral" : undefined}
+            foot={`${relances.overdue} en retard`}
+            footClass={relances.overdue ? "font-semibold text-avisdoc-coral" : undefined}
+          />
         )}
       </div>
+
+      {/* Ce qui attend l'équipe aujourd'hui : le même bandeau que « Prochaine action » des fiches. */}
+      {peut("commercial") && relances.overdue > 0 && (
+        <ProchaineAction
+          surtitre="À traiter"
+          titre={`${relances.overdue} relance${relances.overdue > 1 ? "s" : ""} en retard`}
+          detail={`Sur ${relances.total} relance${relances.total > 1 ? "s" : ""} ouverte${relances.total > 1 ? "s" : ""} au Pipeline.`}
+          bouton={{ label: "Ouvrir le Pipeline", onClick: () => navigate("/crm") }}
+        />
+      )}
 
       {/* Journées de dépistage du jour et de la semaine : seulement pour qui a le droit « Journée ». */}
       {peut("journee") && <EncartJournees />}
       {peut("journee") && <AvisParMois />}
       {peut("sante") && <BlocReseauAval />}
 
-      <div className={peut("sante") ? "grid grid-cols-1 items-start gap-5 lg:grid-cols-[1fr_340px]" : "grid grid-cols-1 items-start gap-5"}>
-        <Card className="p-[22px]">
-          <h2 className="mb-4 font-display text-lg font-semibold text-avisdoc-ink">Activité récente</h2>
-          <div className="flex flex-col gap-3.5">
-            {activity.map((a) => (
-              <div key={a.id} className="flex items-start gap-3">
-                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${a.dot}`} />
-                <div>
-                  <div className="text-[13px] leading-snug text-avisdoc-ink">{a.text}</div>
-                  <div className="mt-0.5 text-[11.5px] text-muted-foreground/80">{a.when}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        {peut("sante") && (
-          <Card className="p-[22px]">
-            <h2 className="mb-4 font-display text-lg font-semibold text-avisdoc-ink">Répartition du réseau</h2>
-            <div className="flex flex-col gap-4">
-              {typeStats.map((t) => (
-                <div key={t.type} className="flex items-center gap-3">
-                  <span className={`size-2.5 shrink-0 rounded-[3px] ${TYPE_DOT[t.type]}`} />
-                  <div className="flex-1">
-                    <div className="text-[13.5px] font-semibold text-avisdoc-ink">{t.label}</div>
-                    <div className="text-[11.5px] text-muted-foreground/80">{t.acc} acceptés · {t.att} en attente</div>
-                  </div>
-                  <div className="font-display text-[22px] font-bold text-avisdoc-ink">{t.count}</div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-      </div>
+      {peut("sante") ? (
+        <DeuxColonnes principale={<ActiviteRecente activity={activity} />} laterale={<RepartitionReseau typeStats={typeStats} />} />
+      ) : (
+        <ActiviteRecente activity={activity} />
+      )}
     </div>
+  );
+}
+
+function ActiviteRecente({ activity }: { activity: { id: string; text: string; when: string; dot: string }[] }) {
+  return (
+    <Section titre="Activité récente">
+      {activity.length === 0 ? <Vide>Aucune activité.</Vide> : (
+        <ol className="flex flex-col gap-3">
+          {activity.map((a) => (
+            <li key={a.id} className="grid grid-cols-[10px_minmax(0,1fr)] gap-2.5 text-[13px]">
+              <span aria-hidden="true" className={cn("mt-1.5 size-2 rounded-full", a.dot)} />
+              <div className="min-w-0">
+                <div className="font-semibold leading-snug text-avisdoc-ink">{a.text}</div>
+                <div className="text-[12px] text-muted-foreground">{a.when}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Section>
+  );
+}
+
+function RepartitionReseau({ typeStats }: { typeStats: { type: ContactType; label: string; count: number; acc: number; att: number }[] }) {
+  return (
+    <Section titre="Répartition du réseau" action={<Link to="/contacts" className={LIEN_ACTION}>Annuaire</Link>}>
+      <ListeBordee>
+        {typeStats.map((t) => (
+          <div key={t.type} className="flex items-center gap-3 px-4 py-3">
+            <span className={`size-2.5 shrink-0 rounded-[3px] ${TYPE_DOT[t.type]}`} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] font-semibold text-avisdoc-ink">{t.label}</div>
+              <div className="text-[12px] text-muted-foreground">{t.acc} acceptés · {t.att} en attente</div>
+            </div>
+            <div className="text-[20px] font-bold text-avisdoc-ink">{t.count}</div>
+          </div>
+        ))}
+      </ListeBordee>
+    </Section>
   );
 }
 
@@ -208,11 +237,7 @@ function AvisParMois() {
   const total = donnees.reduce((t, d) => t + d.total, 0);
 
   return (
-    <Card className="mb-6 p-[22px]">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Avis par mois</h2>
-        <span className="text-[12.5px] text-muted-foreground">{total} sur 6 mois · <Link to="/journees/expertises" className="font-semibold text-avisdoc-teal hover:underline">Voir les expertises</Link></span>
-      </div>
+    <Section titre="Avis par mois" action={<Compteur>{total} sur 6 mois · <Link to="/journees/expertises" className="font-semibold text-avisdoc-teal hover:underline">Voir les expertises</Link></Compteur>}>
       <div className="relative">
         {/* Ligne de base et barres fines, ancrées en bas, coins arrondis en haut seulement */}
         <div className="flex h-36 items-end gap-3 border-b border-border/70 px-1" role="img" aria-label="Nombre d'avis par mois sur les six derniers mois">
@@ -244,7 +269,7 @@ function AvisParMois() {
         <thead><tr><th>Mois</th><th>Avis</th><th>En journée</th><th>Délai médian (h)</th></tr></thead>
         <tbody>{donnees.map((d) => <tr key={d.mois}><td>{libelleMois(d.mois)}</td><td>{d.total}</td><td>{d.enJournee}</td><td>{delaisParMois.get(d.mois) != null ? Math.round(delaisParMois.get(d.mois)!) : "—"}</td></tr>)}</tbody>
       </table>
-    </Card>
+    </Section>
   );
 }
 
@@ -258,15 +283,14 @@ function BlocReseauAval() {
   }, []);
 
   return (
-    <Card className="mb-6 p-[22px]">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-avisdoc-ink">
-          <UserSearch className="size-5 text-avisdoc-teal" strokeWidth={2.2} /> Réseau d'aval en construction
-        </h2>
-        <Link to="/reseau-aval" className="inline-flex items-center gap-1 text-[13px] font-semibold text-avisdoc-teal hover:underline">
+    <Section
+      titre="Réseau d'aval en construction"
+      action={
+        <Link to="/reseau-aval" className={cn(LIEN_ACTION, "inline-flex items-center gap-1")}>
           Trouver des médecins <ArrowRight className="size-3.5" />
         </Link>
-      </div>
+      }
+    >
 
       {erreur && <p className="text-sm text-muted-foreground">Chiffres du réseau d'aval indisponibles : {erreur}</p>}
       {!s && !erreur && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Chargement…</p>}
@@ -281,7 +305,7 @@ function BlocReseauAval() {
         const enDiscussion = (s.parEtat.contacte ?? 0) + (s.parEtat.en_discussion ?? 0);
         return (
           <>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <MiniKpi label="Médecins candidats" value={s.candidats}
                 foot={POPULATIONS.filter((p) => s.parPopulation[p]).map((p) => {
                   const n = s.parPopulation[p] ?? 0;
@@ -318,7 +342,7 @@ function BlocReseauAval() {
           </>
         );
       })()}
-    </Card>
+    </Section>
   );
 }
 
@@ -332,13 +356,7 @@ function ATraiter({ n, texte }: { n: number; texte: string }) {
 }
 
 function MiniKpi({ label, value, foot }: { label: string; value: number | string; foot: string }) {
-  return (
-    <div className="rounded-xl bg-muted/50 px-4 py-3">
-      <SectionLabel>{label}</SectionLabel>
-      <div className="mt-1 font-display text-[26px] font-bold text-avisdoc-ink">{value}</div>
-      <div className="mt-0.5 text-[12px] text-muted-foreground">{foot}</div>
-    </div>
-  );
+  return <Indicateur titre={label} valeur={value} detail={foot} />;
 }
 
 function Kpi({
@@ -347,29 +365,18 @@ function Kpi({
   foot,
   footClass,
   valueClass,
-  inverted,
 }: {
   label: string;
   value: string;
   foot: string;
   footClass?: string;
   valueClass?: string;
-  inverted?: boolean;
 }) {
-  if (inverted) {
-    return (
-      <div className="rounded-2xl bg-avisdoc-ink p-5">
-        <SectionLabel className="text-white/60">{label}</SectionLabel>
-        <div className="mt-2 font-display text-[34px] font-bold text-avisdoc-coral">{value}</div>
-        <div className="mt-1 text-[12.5px] text-white/60">{foot}</div>
-      </div>
-    );
-  }
   return (
-    <Card className="p-5">
+    <Card className="flex flex-col gap-2 p-5">
       <SectionLabel>{label}</SectionLabel>
-      <div className={`mt-2 font-display text-[34px] font-bold ${valueClass ?? "text-avisdoc-ink"}`}>{value}</div>
-      <div className={`mt-1 text-[12.5px] ${footClass ?? "text-muted-foreground"}`}>{foot}</div>
+      <div className={cn("text-[30px] font-bold leading-none", valueClass ?? "text-avisdoc-ink")}>{value}</div>
+      <div className={cn("text-[12.5px]", footClass ?? "text-muted-foreground")}>{foot}</div>
     </Card>
   );
 }
