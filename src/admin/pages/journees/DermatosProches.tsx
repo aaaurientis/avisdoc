@@ -1,12 +1,14 @@
-// Journée › Dermatologues à proximité : les 5 dermatologues du réseau d'aval les plus proches du lieu
-// de la journée, le temps de trajet en voiture, et une carte (la journée + les dermatologues).
+// Journée › Dermatologues à proximité : les 5 dermatologues les plus proches du lieu de la journée
+// (tous les dermatologues du fichier RPPS, pas seulement le réseau d'aval), le temps de trajet en
+// voiture, et une carte (la journée + les dermatologues).
 //
 //   - Lieu de la journée : adresse de la fiche logistique si elle existe, sinon le lieu de l'extraction,
 //     localisé par l'API Adresse (BAN).
-//   - Dermatologues : lieux d'exercice géolocalisés du réseau d'aval (admin_reseau_lieux.lat/lng),
-//     population DERM, hors praticiens exclus ou sortis. Un praticien = son lieu le plus proche.
-//   - Trajet : Google Distance Matrix (voiture). Si l'API n'est pas activée sur la clé, estimation à
-//     partir de la distance à vol d'oiseau (signalée comme telle).
+//   - Dermatologues : admin_rpps_dermatologues (extraction RPPS, spécialité SM15, géolocalisée ; migration
+//     0106). Les départements autour du lieu sont chargés à la demande (Edge Function rpps-dermatologues).
+//     Un praticien = son lieu d'exercice le plus proche. Son état dans le réseau d'aval est indiqué.
+//   - Trajet : API Routes de Google (computeRouteMatrix, voiture). Si elle n'est pas activée sur la clé,
+//     estimation à partir de la distance à vol d'oiseau (signalée comme telle).
 // Résultat gardé dans le navigateur (par journée et par lieu) pour ne pas tout recalculer.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -15,6 +17,8 @@ import { Link } from "react-router-dom";
 import { Car, Loader2, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabaseAdmin as sb } from "../../data/supabaseAdmin";
+import { messageErreurFonction } from "../../lib/erreurFonction";
+import { DEPARTEMENTS } from "../../../../supabase/functions/_shared/reseau-rpps";
 import { fetchMapsKey, loadGoogleMaps } from "../../lib/googleMaps";
 import { localiserLieu } from "../../lib/geo";
 import type { JourneeDepistage } from "../../lib/journees";
@@ -27,9 +31,11 @@ const COULEUR_DERMATO = "#142A33";
 type Point = { lat: number; lng: number };
 
 export interface DermatoProche {
+  /** RPPS. */
   id: string;
   nom: string;
-  etat: EtatPraticien;
+  /** Dans le réseau d'aval : sa fiche et son état ; sinon null. */
+  reseau: { id: string; etat: EtatPraticien } | null;
   departement: string;
   adresse: string;
   lat: number;
@@ -67,35 +73,102 @@ export function plusProches(origine: Point, lieux: { praticienId: string; lat: n
 
 async function lieuxAutour(p: Point, rayonDeg: number) {
   const { data, error } = await sb
-    .from("admin_reseau_lieux")
-    .select("praticien_id, departement, adresse, code_postal, commune, raison_sociale, lat, lng, admin_reseau_praticiens!inner(id, civilite, nom, prenom, population, etat)")
-    .eq("admin_reseau_praticiens.population", "DERM")
-    .not("admin_reseau_praticiens.etat", "in", "(exclu,sorti)")
+    .from("admin_rpps_dermatologues")
+    .select("rpps, departement, civilite, nom, prenom, raison_sociale, adresse, code_postal, commune, lat, lng")
     .gte("lat", p.lat - rayonDeg)
     .lte("lat", p.lat + rayonDeg)
     .gte("lng", p.lng - rayonDeg * 1.5)
     .lte("lng", p.lng + rayonDeg * 1.5)
-    .limit(2000);
-  if (error) throw new Error(error.message);
+    .limit(5000);
+  if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message) ? "Migration 0106 (fichier RPPS des dermatologues) à exécuter." : error.message);
   return (data ?? []) as any[];
 }
 
-async function trajetsGoogle(origine: Point, dests: Point[]): Promise<({ km: number; min: number } | null)[]> {
-  const google = await loadGoogleMaps(await fetchMapsKey());
-  const lib = await google.maps.importLibrary?.("routes");
-  const Service = lib?.DistanceMatrixService ?? google.maps.DistanceMatrixService;
-  const r = await new Service().getDistanceMatrix({
-    origins: [origine],
-    destinations: dests,
-    travelMode: "DRIVING",
-    unitSystem: google.maps.UnitSystem?.METRIC ?? 0,
-  });
-  return (r?.rows?.[0]?.elements ?? []).map((e: any) =>
-    e?.status === "OK" ? { km: e.distance.value / 1000, min: e.duration.value / 60 } : null,
-  );
+/** Départements autour d'un point (le sien et ceux à ~40 km), par géocodage inverse (BAN). */
+async function departementsAutour(p: Point): Promise<string[]> {
+  const points = [p, ...Array.from({ length: 8 }, (_, i) => {
+    const a = (i * Math.PI) / 4;
+    return { lat: p.lat + 0.36 * Math.cos(a), lng: p.lng + (0.36 * Math.sin(a)) / Math.cos((p.lat * Math.PI) / 180) };
+  })];
+  const deps = await Promise.all(points.map(async (q) => {
+    try {
+      const r = await fetch(`https://api-adresse.data.gouv.fr/reverse/?lon=${q.lng}&lat=${q.lat}&limit=1`);
+      const ctx = String((await r.json())?.features?.[0]?.properties?.context ?? "");
+      return ctx.split(",")[0].trim();
+    } catch {
+      return "";
+    }
+  }));
+  return [...new Set(deps.filter((d) => d in DEPARTEMENTS))];
 }
 
-const CLE_CACHE = "avisdoc.journees.dermatos.v1";
+/** Départements déjà chargés dans le fichier RPPS des dermatologues. */
+export async function departementsCharges(): Promise<Map<string, { dermatologues: number; maj_le: string }>> {
+  const { data, error } = await sb.from("admin_rpps_dermatologues_deps").select("departement, dermatologues, maj_le");
+  if (error) return new Map();
+  return new Map((data ?? []).map((d: any) => [d.departement, d]));
+}
+
+/** Charge (ou recharge) un département depuis l'extraction RPPS. */
+export async function chargerDepartement(code: string): Promise<number> {
+  const { data, error } = await sb.functions.invoke("rpps-dermatologues", { body: { action: "departement", code } });
+  if (error) throw new Error(await messageErreurFonction(error));
+  return (data as { dermatologues?: number })?.dermatologues ?? 0;
+}
+
+type Trajet = { km: number; min: number } | null;
+
+/**
+ * Trajets en voiture par l'API Routes de Google (computeRouteMatrix) : d'abord par la bibliothèque
+ * « routes » de Maps JavaScript (RouteMatrix), sinon par l'API REST, avec la même clé.
+ */
+async function trajetsGoogle(origine: Point, dests: Point[]): Promise<Trajet[]> {
+  if (!dests.length) return [];
+  const cle = await fetchMapsKey();
+  const google = await loadGoogleMaps(cle);
+  const lib = await google.maps.importLibrary?.("routes").catch(() => null);
+  if (lib?.RouteMatrix?.computeRouteMatrix) {
+    try {
+      const { matrix } = await lib.RouteMatrix.computeRouteMatrix({
+        origins: [origine],
+        destinations: dests,
+        travelMode: "DRIVING",
+        fields: ["distanceMeters", "durationMillis", "condition"],
+      });
+      const items: any[] = matrix?.rows?.[0]?.items ?? [];
+      if (items.length) {
+        return dests.map((_, i) => {
+          const e = items[i];
+          return e && e.condition !== "ROUTE_NOT_FOUND" && e.distanceMeters != null && e.durationMillis != null
+            ? { km: e.distanceMeters / 1000, min: e.durationMillis / 60000 }
+            : null;
+        });
+      }
+    } catch (e) {
+      console.warn("RouteMatrix (Maps JS) en erreur, essai par l'API REST Routes :", e);
+    }
+  }
+  const pt = (p: Point) => ({ waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } } });
+  const r = await fetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": cle,
+      "X-Goog-FieldMask": "originIndex,destinationIndex,distanceMeters,duration,condition",
+    },
+    body: JSON.stringify({ origins: [pt(origine)], destinations: dests.map(pt), travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", languageCode: "fr-FR", units: "METRIC" }),
+  });
+  if (!r.ok) throw new Error(`API Routes : ${r.status} ${(await r.text()).slice(0, 200)}`);
+  const elements: any[] = await r.json();
+  const out: Trajet[] = dests.map(() => null);
+  for (const e of Array.isArray(elements) ? elements : []) {
+    if (e?.condition !== "ROUTE_EXISTS" || e.distanceMeters == null || !e.duration) continue;
+    out[e.destinationIndex ?? 0] = { km: e.distanceMeters / 1000, min: parseFloat(String(e.duration)) / 60 };
+  }
+  return out;
+}
+
+const CLE_CACHE = "avisdoc.journees.dermatos.v2";
 function lireCache(): Record<string, { origine: Point; liste: DermatoProche[] }> {
   try {
     return JSON.parse(localStorage.getItem(CLE_CACHE) ?? "{}");
@@ -115,33 +188,46 @@ function ecrireCache(cle: string, v: { origine: Point; liste: DermatoProche[] })
   }
 }
 
-async function calculer(adresse: string): Promise<{ origine: Point; liste: DermatoProche[] }> {
+async function calculer(adresse: string, suivre: (m: string) => void): Promise<{ origine: Point; liste: DermatoProche[] }> {
   const loc = await localiserLieu(adresse);
   if (!loc) throw new Error(`Lieu introuvable : « ${adresse} ».`);
   const origine = { lat: loc.lat, lng: loc.lng };
+  // Le fichier RPPS des départements autour du lieu, chargé s'il ne l'est pas encore.
+  const charges = await departementsCharges();
+  const manquants = [...new Set([loc.dep, ...(await departementsAutour(origine))])].filter((d) => d in DEPARTEMENTS && !charges.has(d));
+  for (const [i, d] of manquants.entries()) {
+    suivre(`Chargement du fichier RPPS : ${DEPARTEMENTS[d]} (${i + 1}/${manquants.length})…`);
+    await chargerDepartement(d);
+  }
+  suivre("Recherche des dermatologues et des temps de trajet…");
   // Rayon élargi tant qu'il n'y a pas 5 dermatologues (≈ 55, 110, 220 km).
   let lignes: any[] = [];
   for (const rayon of [0.5, 1, 2]) {
     lignes = await lieuxAutour(origine, rayon);
-    if (new Set(lignes.map((l) => l.praticien_id)).size >= NOMBRE) break;
+    if (new Set(lignes.filter((l) => l.lat != null).map((l) => l.rpps)).size >= NOMBRE) break;
   }
-  const lieux = lignes.filter((l) => typeof l.lat === "number" && typeof l.lng === "number").map((l) => ({ praticienId: l.praticien_id, lat: l.lat, lng: l.lng }));
+  const lieux = lignes.filter((l) => typeof l.lat === "number" && typeof l.lng === "number").map((l) => ({ praticienId: l.rpps, lat: l.lat, lng: l.lng }));
   const proches = plusProches(origine, lieux);
-  let trajets: ({ km: number; min: number } | null)[] = [];
+  let trajets: Trajet[] = [];
   try {
     trajets = await trajetsGoogle(origine, proches);
   } catch (e) {
-    console.warn("Distance Matrix indisponible, temps de trajet estimés :", e);
+    console.warn("API Routes indisponible, temps de trajet estimés :", e);
+  }
+  // État dans le réseau d'aval (lecture réservée au droit « sante » : sinon, non affiché).
+  const reseau = new Map<string, { id: string; etat: EtatPraticien }>();
+  if (proches.length) {
+    const { data } = await sb.from("admin_reseau_praticiens").select("id, rpps, etat").in("rpps", proches.map((p) => p.id));
+    for (const x of (data ?? []) as any[]) reseau.set(x.rpps, { id: x.id, etat: x.etat });
   }
   const liste = proches.map((p, k) => {
-    const l = lignes.filter((x) => x.praticien_id === p.id && x.lat === p.lat && x.lng === p.lng)[0] ?? lignes.find((x) => x.praticien_id === p.id);
-    const pr = l.admin_reseau_praticiens;
+    const l = lignes.find((x) => x.rpps === p.id && x.lat === p.lat && x.lng === p.lng) ?? lignes.find((x) => x.rpps === p.id);
     const t = trajets[k];
     const est = estimerTrajet(p.km);
     return {
       id: p.id,
-      nom: [pr.civilite, pr.prenom, pr.nom].filter(Boolean).join(" "),
-      etat: pr.etat,
+      nom: [l.civilite, l.prenom, l.nom].filter(Boolean).join(" "),
+      reseau: reseau.get(p.id) ?? null,
       departement: l.departement,
       adresse: [l.raison_sociale, l.adresse, [l.code_postal, l.commune].filter(Boolean).join(" ")].filter(Boolean).join(", "),
       lat: p.lat,
@@ -166,6 +252,23 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
   const [etat, setEtat] = useState<{ origine: Point; liste: DermatoProche[] } | null>(() => lireCache()[cle] ?? null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [charge, setCharge] = useState(false);
+  const [etape, setEtape] = useState("");
+  const [france, setFrance] = useState<string | null>(null);
+
+  /** Charge (ou met à jour) le fichier RPPS de tous les départements, un par un. */
+  const chargerFrance = async () => {
+    const codes = Object.keys(DEPARTEMENTS);
+    let erreurs = 0;
+    for (const [i, d] of codes.entries()) {
+      setFrance(`Fichier RPPS : ${DEPARTEMENTS[d]} (${i + 1}/${codes.length})…`);
+      try {
+        await chargerDepartement(d);
+      } catch {
+        erreurs++;
+      }
+    }
+    setFrance(erreurs ? `Fichier RPPS mis à jour, ${erreurs} département(s) en erreur : relancez pour les reprendre.` : "Fichier RPPS mis à jour pour toute la France.");
+  };
   const carte = useRef<HTMLDivElement>(null);
   const [carteErreur, setCarteErreur] = useState(false);
 
@@ -178,7 +281,7 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
     setCharge(true);
     setErreur(null);
     try {
-      const r = await calculer(adresse);
+      const r = await calculer(adresse, setEtape);
       setEtat(r);
       ecrireCache(cle, r);
     } catch (e) {
@@ -241,17 +344,25 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
     <div className="col-span-full mt-2 border-t border-border pt-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-          Dermatologues à proximité <span className="normal-case tracking-normal">· les {NOMBRE} plus proches du réseau d'aval</span>
+          Dermatologues à proximité <span className="normal-case tracking-normal">· les {NOMBRE} plus proches (fichier RPPS)</span>
         </div>
-        {etat && (
-          <button type="button" onClick={() => void lancer(true)} disabled={charge} className="text-[12px] font-semibold text-avisdoc-teal hover:underline disabled:opacity-50">
-            Recalculer
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => void chargerFrance()} disabled={!!france?.endsWith("…")}
+            title="Relit l'extraction RPPS (Annuaire Santé) de tous les départements : une quinzaine de minutes"
+            className="text-[12px] font-semibold text-muted-foreground hover:text-avisdoc-ink hover:underline disabled:opacity-50">
+            Mettre à jour le fichier RPPS (France)
           </button>
-        )}
+          {etat && (
+            <button type="button" onClick={() => void lancer(true)} disabled={charge} className="text-[12px] font-semibold text-avisdoc-teal hover:underline disabled:opacity-50">
+              Recalculer
+            </button>
+          )}
+        </div>
       </div>
+      {france && <p className="mb-2 text-[12px] text-muted-foreground">{france}</p>}
       {charge && (
         <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Recherche des dermatologues et des temps de trajet…
+          <Loader2 className="size-4 animate-spin" /> {etape || "Localisation du lieu…"}
         </p>
       )}
       {erreur && <p className="text-[12.5px] text-amber-800">{erreur}</p>}
@@ -262,7 +373,7 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
               <MapPin className="size-3.5" style={{ color: COULEUR_JOURNEE }} /> {adresse}
             </p>
             {!etat.liste.length ? (
-              <p className="text-[12.5px] text-muted-foreground">Aucun dermatologue géolocalisé à moins de 220 km dans le réseau d'aval.</p>
+              <p className="text-[12.5px] text-muted-foreground">Aucun dermatologue géolocalisé à moins de 220 km dans le fichier RPPS.</p>
             ) : (
               <table className="w-full border-collapse text-[12.5px]">
                 <thead>
@@ -280,10 +391,16 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
                         <span className="inline-flex size-5 items-center justify-center rounded-full text-[10.5px] font-bold text-white" style={{ background: COULEUR_DERMATO }}>{i + 1}</span>
                       </td>
                       <td className="min-w-0 py-2 pr-2">
-                        <Link to={`/reseau-aval/${d.departement}?praticien=${d.id}`} className="font-semibold text-avisdoc-ink hover:underline">{d.nom}</Link>
-                        <span className={cn("ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", ETAT_PRATICIEN_BADGE[d.etat] ?? "bg-muted text-muted-foreground")}>
-                          {ETAT_PRATICIEN_LABEL[d.etat] ?? d.etat}
-                        </span>
+                        {d.reseau ? (
+                          <Link to={`/reseau-aval/${d.departement}?praticien=${d.reseau.id}`} className="font-semibold text-avisdoc-ink hover:underline">{d.nom}</Link>
+                        ) : (
+                          <span className="font-semibold text-avisdoc-ink">{d.nom}</span>
+                        )}
+                        {d.reseau && (
+                          <span className={cn("ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold", ETAT_PRATICIEN_BADGE[d.reseau.etat] ?? "bg-muted text-muted-foreground")}>
+                            Réseau · {ETAT_PRATICIEN_LABEL[d.reseau.etat] ?? d.reseau.etat}
+                          </span>
+                        )}
                         <span className="block text-[11.5px] text-muted-foreground">{d.adresse}</span>
                       </td>
                       <td className="whitespace-nowrap py-2 pr-2 text-right font-semibold text-avisdoc-ink">
@@ -297,7 +414,7 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
               </table>
             )}
             {etat.liste.some((d) => d.estime) && (
-              <p className="mt-1.5 text-[11px] text-muted-foreground">≈ : estimation (Google Distance Matrix indisponible sur la clé).</p>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">≈ : estimation (API Routes de Google indisponible sur la clé).</p>
             )}
           </div>
           {carteErreur ? (
