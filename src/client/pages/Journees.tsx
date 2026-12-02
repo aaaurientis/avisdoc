@@ -1,13 +1,15 @@
-// Espace client › Journées : le calendrier des journées de dépistage, les journées à venir
-// (avec leur fiche logistique à remplir) et les journées passées (avec leurs chiffres).
+// Espace client, deux onglets sur les mêmes données :
+//   « Journées à venir » (vue avenir) : calendrier et journées à venir, avec leur fiche logistique ;
+//   « Statistiques » (vue stats) : résultats des journées passées et rapport PDF d'une période.
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, MapPin } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Card, Modal, PageHeader, SectionLabel } from "../../admin/components/ui";
 import { FormulaireFiche } from "../../admin/components/FicheLogistique";
 import { chargerGoogle } from "../lib/googleMaps";
 import { cn } from "@/lib/utils";
-import { journeesRepo, type JourneeClient, type ListeJournees } from "../lib/journees";
+import { bilanPeriode, journeesRepo, type JourneeClient, type ListeJournees, type Moyenne } from "../lib/journees";
+import { contenuRapportClient } from "../lib/rapportClient";
 import { champsFiges, ficheComplete, SEUIL_AIPD, type Fiche } from "../../../supabase/functions/_shared/fiche-logistique";
 
 const JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
@@ -38,13 +40,17 @@ function grille(mois: string): string[] {
 
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
 
-export function Journees({ clientNom }: { clientNom: string }) {
+export function Journees({ clientNom, vue }: { clientNom: string; vue: "avenir" | "stats" }) {
   const [donnees, setDonnees] = useState<ListeJournees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
   const [jourChoisi, setJourChoisi] = useState<string | null>(null);
   const [edition, setEdition] = useState<JourneeClient | null>(null);
   const [occupe, setOccupe] = useState(false);
+  // Période des résultats et du rapport (bornes incluses ; vide = sans borne).
+  const [du, setDu] = useState("");
+  const [au, setAu] = useState("");
+  const [export_, setExport] = useState(false);
 
   const charger = (forcer = false) =>
     journeesRepo
@@ -62,7 +68,31 @@ export function Journees({ clientNom }: { clientNom: string }) {
 
   const journees = useMemo(() => donnees?.journees ?? [], [donnees]);
   const aVenir = journees.filter((j) => !j.passee);
-  const passees = journees.filter((j) => j.passee).reverse();
+  const passees = journees.filter((j) => j.passee && (!du || j.date >= du) && (!au || j.date <= au)).reverse();
+  const moyenne = donnees?.moyenne ?? null;
+
+  async function telechargerRapport() {
+    setExport(true);
+    try {
+      const { client, bilan, moyenne: m } = await bilanPeriode(du, au);
+      const contenu = contenuRapportClient(client || clientNom, bilan, m);
+      if (!contenu) {
+        toast.error(`Rapport indisponible : il faut plus de ${SEUIL_AIPD} avis sur la période (${bilan.avis} pour le moment).`);
+        return;
+      }
+      const { fabriquerPdfRapport } = await import("../../admin/pages/journees/rapportPdf");
+      const url = URL.createObjectURL(await fabriquerPdfRapport(contenu));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${contenu.nomFichier}.pdf`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      toast.error((e as Error).message || "Rapport impossible pour le moment.");
+    } finally {
+      setExport(false);
+    }
+  }
   const parJour = useMemo(() => {
     const m = new Map<string, JourneeClient[]>();
     for (const j of journees) m.set(j.date, [...(m.get(j.date) ?? []), j]);
@@ -91,11 +121,13 @@ export function Journees({ clientNom }: { clientNom: string }) {
   return (
     <div>
       <PageHeader
-        title="Journées de dépistage"
+        title={vue === "avenir" ? "Journées à venir" : "Statistiques des journées"}
         subtitle={
-          donnees
-            ? `${aVenir.length} à venir · ${passees.length} passée${passees.length > 1 ? "s" : ""}${nbFichesAFaire ? ` · ${nbFichesAFaire} fiche${nbFichesAFaire > 1 ? "s" : ""} logistique${nbFichesAFaire > 1 ? "s" : ""} à remplir` : ""}`
-            : "Chargement…"
+          !donnees
+            ? "Chargement…"
+            : vue === "avenir"
+              ? `${aVenir.length} journée${aVenir.length > 1 ? "s" : ""} à venir${nbFichesAFaire ? ` · ${nbFichesAFaire} fiche${nbFichesAFaire > 1 ? "s" : ""} logistique${nbFichesAFaire > 1 ? "s" : ""} à remplir` : " · fiches logistiques à jour"}`
+              : `${passees.length} journée${passees.length > 1 ? "s" : ""} passée${passees.length > 1 ? "s" : ""}${du || au ? " sur la période" : ""} · comparées à la moyenne AvisDoc`
         }
       />
 
@@ -109,7 +141,7 @@ export function Journees({ clientNom }: { clientNom: string }) {
         </Card>
       )}
 
-      {journees.length > 0 && (
+      {journees.length > 0 && vue === "avenir" && (
         <div className="flex flex-wrap items-start gap-5">
           {/* Calendrier */}
           <Card className="min-w-0 flex-[1_1_340px] p-5">
@@ -212,38 +244,42 @@ export function Journees({ clientNom }: { clientNom: string }) {
               </ul>
             </Card>
 
-            {/* Passées */}
-            <Card className="p-5">
-              <SectionLabel>Journées passées</SectionLabel>
-              {donnees?.erreurStats && <p className="mt-2 text-[12.5px] text-amber-800">{donnees.erreurStats}</p>}
-              {!passees.length && <p className="mt-2 text-[13px] text-muted-foreground">Aucune journée passée.</p>}
-              <ul className="mt-2 divide-y divide-border">
-                {passees.map((j) => (
-                  <li key={j.cle} className="py-3">
-                    <div className="text-[14px] font-semibold text-avisdoc-ink">{capitale(dateLongue(j.date))}</div>
-                    <div className="text-[12.5px] text-muted-foreground">{j.lieu}</div>
-                    {j.stats && (
-                      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-                        <Chiffre label="Avis rendus" valeur={String(j.stats.avis)} />
-                        {j.stats.resultats ? (
-                          <>
-                            <Chiffre label="Consultation non indispensable" valeur={`${pct(j.stats.resultats.nonIndispensable, j.stats.avis)} %`} />
-                            <Chiffre label="Consultation conseillée" valeur={`${pct(j.stats.resultats.consultation, j.stats.avis)} %`} />
-                            <Chiffre label="Exérèse indispensable" valeur={`${pct(j.stats.resultats.exerese, j.stats.avis)} %`} />
-                          </>
-                        ) : (
-                          j.stats.avis > 0 && (
-                            <Chiffre label="Résultats" valeur={`non affichés (${SEUIL_AIPD} dossiers ou moins)`} />
-                          )
-                        )}
-                        {j.stats.delaiMedianH !== null && <Chiffre label="Délai médian de réponse" valeur={`${Math.round(j.stats.delaiMedianH)} h`} />}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Card>
           </div>
+        </div>
+      )}
+
+      {journees.length > 0 && vue === "stats" && (
+        <div className="flex flex-col gap-5">
+            {/* Passées : résultats en tableau, moyenne AvisDoc en référence */}
+            <Card className="p-5">
+              <div className="flex flex-wrap items-end gap-3">
+                <SectionLabel>Résultats des journées passées</SectionLabel>
+                <div className="ml-auto flex flex-wrap items-end gap-2 text-[12.5px] text-muted-foreground">
+                  <label>
+                    Du
+                    <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} className={CHAMP_DATE} />
+                  </label>
+                  <label>
+                    au
+                    <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} className={CHAMP_DATE} />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void telechargerRapport()}
+                    disabled={export_}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-avisdoc-teal px-4 py-2 text-[12.5px] font-bold text-white hover:brightness-95 disabled:opacity-60"
+                  >
+                    {export_ ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Rapport PDF de la période
+                  </button>
+                </div>
+              </div>
+              {donnees?.erreurStats && <p className="mt-2 text-[12.5px] text-amber-800">{donnees.erreurStats}</p>}
+              {!passees.length ? (
+                <p className="mt-2 text-[13px] text-muted-foreground">Aucune journée passée{du || au ? " sur cette période" : ""}.</p>
+              ) : (
+                <TableauResultats journees={passees} moyenne={moyenne} />
+              )}
+            </Card>
         </div>
       )}
 
@@ -271,11 +307,122 @@ export function Journees({ clientNom }: { clientNom: string }) {
   );
 }
 
-function Chiffre({ label, valeur }: { label: string; valeur: string }) {
+const CHAMP_DATE = "ml-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12.5px] text-avisdoc-ink outline-none focus:border-avisdoc-teal";
+
+/** « 12 · 18 % » ; masqué (—) à SEUIL_AIPD avis ou moins. */
+function Cellule({ n, total, masque }: { n: number; total: number; masque: boolean }) {
+  if (masque) return <span className="text-muted-foreground">—</span>;
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">{label}</div>
-      <div className="text-[13.5px] font-semibold text-avisdoc-ink">{valeur}</div>
+    <>
+      <span className="font-semibold text-avisdoc-ink">{n}</span>
+      <span className="text-muted-foreground"> · {pct(n, total)} %</span>
+    </>
+  );
+}
+
+/** Écart à la moyenne AvisDoc, en points. */
+function Ecart({ p, reference }: { p: number; reference: number }) {
+  const d = Math.round(p - reference);
+  if (Math.abs(d) <= 1) return <span className="text-muted-foreground">= moyenne</span>;
+  return <span className={d > 0 ? "text-[#C2571B]" : "text-avisdoc-teal"}>{d > 0 ? "+" : "−"}{Math.abs(d)} pt{Math.abs(d) > 1 ? "s" : ""}</span>;
+}
+
+function TableauResultats({ journees, moyenne }: { journees: JourneeClient[]; moyenne: Moyenne | null }) {
+  const lignes = journees.filter((j) => j.stats);
+  const tot = { avis: 0, renseignes: 0, consultation: 0, exerese: 0 };
+  let detailles = 0;
+  for (const j of lignes) {
+    tot.avis += j.stats!.avis;
+    const r = j.stats!.resultats;
+    if (!r) continue;
+    detailles++;
+    tot.renseignes += r.nonIndispensable + r.consultation + r.exerese;
+    tot.consultation += r.consultation;
+    tot.exerese += r.exerese;
+  }
+  const th = "px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground";
+  const td = "px-3 py-2.5 align-top";
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[640px] border-collapse text-[13px]">
+        <thead>
+          <tr className="border-b border-border">
+            <th className={th}>Date</th>
+            <th className={th}>Lieu</th>
+            <th className={cn(th, "text-right")}>Avis rendus</th>
+            <th className={cn(th, "text-right")}>Consultations conseillées</th>
+            <th className={cn(th, "text-right")}>Exérèses indispensables</th>
+            <th className={cn(th, "text-right")}>Orientés vers un dermatologue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {moyenne && (
+            <tr className="border-b border-border bg-muted/50 text-[12.5px]">
+              <td className={cn(td, "font-semibold text-avisdoc-ink")} colSpan={3}>
+                Moyenne AvisDoc <span className="font-normal text-muted-foreground">(toutes les journées de dépistage)</span>
+              </td>
+              <td className={cn(td, "text-right")}>{Math.round(moyenne.pConsultation)} %</td>
+              <td className={cn(td, "text-right")}>{Math.round(moyenne.pExerese)} %</td>
+              <td className={cn(td, "text-right font-semibold")}>{Math.round(moyenne.pOrientation)} %</td>
+            </tr>
+          )}
+          {lignes.map((j) => {
+            const s = j.stats!;
+            const r = s.resultats;
+            const ren = r ? r.nonIndispensable + r.consultation + r.exerese : 0;
+            const orient = r ? r.consultation + r.exerese : 0;
+            return (
+              <tr key={j.cle} className="border-b border-border">
+                <td className={cn(td, "whitespace-nowrap font-semibold text-avisdoc-ink")}>{capitale(new Date(`${j.date}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }))}</td>
+                <td className={cn(td, "text-muted-foreground")}>
+                  {j.lieu}
+                  {j.historique && <span className="ml-1.5 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold">avant la plateforme</span>}
+                </td>
+                <td className={cn(td, "text-right font-semibold text-avisdoc-ink")}>{s.avis}</td>
+                <td className={cn(td, "text-right")}><Cellule n={r?.consultation ?? 0} total={ren} masque={!r || !ren} /></td>
+                <td className={cn(td, "text-right")}><Cellule n={r?.exerese ?? 0} total={ren} masque={!r || !ren} /></td>
+                <td className={cn(td, "text-right")}>
+                  {r && ren ? (
+                    <>
+                      <span className="font-semibold text-avisdoc-ink">{pct(orient, ren)} %</span>
+                      {moyenne && <div className="text-[11.5px]"><Ecart p={(orient / ren) * 100} reference={moyenne.pOrientation} /></div>}
+                    </>
+                  ) : (
+                    <span className="text-[11.5px] text-muted-foreground" title={`Résultats affichés au-delà de ${SEUIL_AIPD} avis`}>
+                      {s.avis ? `masqué (≤ ${SEUIL_AIPD} avis)` : "—"}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {lignes.length > 1 && (
+          <tfoot>
+            <tr className="bg-muted/30">
+              <td className={cn(td, "font-semibold text-avisdoc-ink")} colSpan={2}>Total {lignes.length} journées</td>
+              <td className={cn(td, "text-right font-semibold text-avisdoc-ink")}>{tot.avis}</td>
+              <td className={cn(td, "text-right")}><Cellule n={tot.consultation} total={tot.renseignes} masque={!tot.renseignes} /></td>
+              <td className={cn(td, "text-right")}><Cellule n={tot.exerese} total={tot.renseignes} masque={!tot.renseignes} /></td>
+              <td className={cn(td, "text-right")}>
+                {tot.renseignes ? (
+                  <>
+                    <span className="font-semibold text-avisdoc-ink">{pct(tot.consultation + tot.exerese, tot.renseignes)} %</span>
+                    {moyenne && <div className="text-[11.5px]"><Ecart p={((tot.consultation + tot.exerese) / tot.renseignes) * 100} reference={moyenne.pOrientation} /></div>}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {detailles < lignes.length && (
+        <p className="mt-2 text-[11.5px] text-muted-foreground">
+          Les résultats d'une journée de {SEUIL_AIPD} avis ou moins ne sont pas affichés (protection des données) ; le total porte sur les journées affichées. Le rapport PDF de la période les inclut au-delà de {SEUIL_AIPD} avis au total.
+        </p>
+      )}
     </div>
   );
 }

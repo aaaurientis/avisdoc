@@ -275,6 +275,9 @@ export interface JourneeClient {
   /** Numéros de journée du devis (plusieurs créneaux le même jour = plusieurs numéros). */
   numeros: number[];
   devis: string;
+  /** Journée historique recomposée (avant la plateforme) : identifiants de ses expertises. */
+  historique?: boolean;
+  expertisesIds?: string[];
 }
 
 const COL = {
@@ -326,30 +329,75 @@ const cleExpertise = (date: string, lieu: string, numero: number | null) =>
 
 interface AvisBrut { reco: string; delaiH: number | null }
 
-/** Les expertises de la dernière extraction, par clé date|lieu|numéro. */
-export async function lireExpertisesParJournee(): Promise<Map<string, AvisBrut[]>> {
-  const m = new Map<string, AvisBrut[]>();
+/** Les expertises de la dernière extraction : en journée (date|lieu|numéro) et par identifiant de dossier. */
+export interface IndexAvis {
+  parCle: Map<string, AvisBrut[]>;
+  /** Toutes les expertises, pour les journées historiques recomposées (envoyées hors planning). */
+  parId: Map<string, AvisBrut>;
+}
+
+export async function lireExpertisesParJournee(): Promise<IndexAvis> {
+  const idx: IndexAvis = { parCle: new Map(), parId: new Map() };
   const key = await derniereExtractionExpertises();
-  if (!key) return m;
+  if (!key) return idx;
   const { entete, corps } = await lireCsv(key);
   const col = (n: string) => entete.indexOf(n);
-  const [iDate, iLieu, iNum, iReco, iDelai] =
-    ["date evenement", "lieu", "numero journee", "recommandation", "delai de traitement h"].map(col);
+  const [iDate, iLieu, iNum, iReco, iDelai, iId] =
+    ["date evenement", "lieu", "numero journee", "recommandation", "delai de traitement h", "identifiant dossier"].map(col);
   for (const l of corps) {
+    const d = iDelai < 0 ? "" : nettoyer(l[iDelai]).replace(",", ".");
+    const avis: AvisBrut = { reco: iReco < 0 ? "" : nettoyer(l[iReco]).toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null };
+    const id = iId < 0 ? "" : nettoyer(l[iId]);
+    if (id) idx.parId.set(id, avis);
     const date = iDate < 0 ? "" : jourDe(l[iDate]);
     const num = iNum < 0 ? "" : nettoyer(l[iNum]);
     if (!date || !num || !Number.isFinite(Number(num))) continue;
     const k = cleExpertise(date, iLieu < 0 ? "" : nettoyer(l[iLieu]), Number(num));
-    const d = iDelai < 0 ? "" : nettoyer(l[iDelai]).replace(",", ".");
-    const liste = m.get(k) ?? [];
-    liste.push({ reco: iReco < 0 ? "" : nettoyer(l[iReco]).toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null });
-    m.set(k, liste);
+    idx.parCle.set(k, [...(idx.parCle.get(k) ?? []), avis]);
   }
-  return m;
+  return idx;
 }
 
-export function statsJournee(j: JourneeClient, index: Map<string, AvisBrut[]>): StatsJournee {
-  const avis = j.numeros.flatMap((n) => index.get(cleExpertise(j.date, j.lieu, n)) ?? []);
+/** Les avis d'une journée : par numéro (export) et par identifiant (journée historique). */
+function avisDe(j: JourneeClient, idx: IndexAvis): AvisBrut[] {
+  return [
+    ...j.numeros.flatMap((n) => idx.parCle.get(cleExpertise(j.date, j.lieu, n)) ?? []),
+    ...(j.expertisesIds ?? []).map((id) => idx.parId.get(id)).filter((a): a is AvisBrut => !!a),
+  ];
+}
+
+/** Ligne de journees_historique (migrations 0104, 0105). */
+export interface LigneHistorique {
+  date: string;
+  client: string;
+  lieu: string;
+  code_postal: string | null;
+  expertises_ids: string[] | null;
+}
+
+/**
+ * Journées historiques du client (tenues avant la plateforme), recomposées : une par jour et par
+ * lieu, avec les expertises de tous leurs requérants. Un jour déjà présent dans l'export est ignoré.
+ */
+export function journeesHistoriquesClient(lignes: LigneHistorique[], nomEspace: string, existantes: JourneeClient[]): JourneeClient[] {
+  const jours = new Set(existantes.map((j) => j.date));
+  const parCle = new Map<string, JourneeClient>();
+  for (const l of lignes) {
+    if (!memeClient(l.client ?? "", nomEspace) || jours.has(l.date)) continue;
+    const lieu = [l.lieu, l.code_postal].filter(Boolean).join(" ");
+    const cle = cleJournee(l.date, l.client, lieu);
+    const j = parCle.get(cle) ?? {
+      cle, date: l.date, client: l.client, lieu, salle: "", acces: "", contactNom: "", contactTel: "", contactEmail: "",
+      autres: "", numeros: [], devis: "", historique: true, expertisesIds: [],
+    };
+    for (const id of l.expertises_ids ?? []) if (!j.expertisesIds!.includes(id)) j.expertisesIds!.push(id);
+    parCle.set(cle, j);
+  }
+  return [...parCle.values()];
+}
+
+export function statsJournee(j: JourneeClient, index: IndexAvis): StatsJournee {
+  const avis = avisDe(j, index);
   const r = { nonIndispensable: 0, consultation: 0, exerese: 0 };
   for (const a of avis) {
     if (/ex[eé]r[eè]se/.test(a.reco)) r.exerese++;
@@ -361,4 +409,73 @@ export function statsJournee(j: JourneeClient, index: Map<string, AvisBrut[]>): 
     ? delais.length % 2 ? delais[(delais.length - 1) / 2] : (delais[delais.length / 2 - 1] + delais[delais.length / 2]) / 2
     : null;
   return { avis: avis.length, resultats: avis.length > SEUIL_AIPD ? r : null, delaiMedianH: mediane };
+}
+
+// ── Moyenne AvisDoc et bilan d'une période (espace client) ──────────────────
+
+type Issue = "non" | "consultation" | "exerese" | null;
+const issue = (reco: string): Issue =>
+  /ex[eé]r[eè]se/.test(reco) ? "exerese" : /non indispensable/.test(reco) ? "non" : /consultation/.test(reco) ? "consultation" : null;
+
+/** Répartition en % des avis dont la recommandation est renseignée. */
+export interface Moyenne { renseignes: number; pConsultation: number; pExerese: number; pOrientation: number }
+
+function repartir(avis: AvisBrut[]) {
+  const r = { renseignes: 0, non: 0, consultation: 0, exerese: 0 };
+  for (const a of avis) {
+    const i = issue(a.reco);
+    if (!i) continue;
+    r.renseignes++;
+    r[i]++;
+  }
+  return r;
+}
+
+/**
+ * Moyenne AvisDoc : tous les avis rendus lors des journées de dépistage (toute la plateforme),
+ * journées historiques recomposées comprises (`idsHistoriques`).
+ */
+export function moyenneAvisdoc(index: IndexAvis, idsHistoriques: string[] = []): Moyenne | null {
+  const historiques = [...new Set(idsHistoriques)].map((id) => index.parId.get(id)).filter((a): a is AvisBrut => !!a);
+  const r = repartir([...[...index.parCle.values()].flat(), ...historiques]);
+  if (!r.renseignes) return null;
+  const p = (n: number) => (n / r.renseignes) * 100;
+  return { renseignes: r.renseignes, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };
+}
+
+export interface BilanPeriode {
+  du: string;
+  au: string;
+  journees: { date: string; lieu: string; avis: number }[];
+  avis: number;
+  /** null si ≤ SEUIL_AIPD avis sur la période. */
+  resultats: { renseignes: number; nonIndispensable: number; consultation: number; exerese: number } | null;
+  /** null si trop peu de délais mesurés. */
+  delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number; sous96h: number } | null;
+}
+
+/** Bilan agrégé des journées passées comprises entre `du` et `au` (bornes incluses, vides = sans borne). */
+export function bilanPeriode(js: JourneeClient[], index: IndexAvis, du: string, au: string): BilanPeriode {
+  const retenues = js.filter((j) => (!du || j.date >= du) && (!au || j.date <= au));
+  const lignes = retenues.map((j) => ({ j, avis: avisDe(j, index) }));
+  const tous = lignes.flatMap((l) => l.avis);
+  const r = repartir(tous);
+  const delais = tous.map((a) => a.delaiH).filter((x): x is number => x !== null).sort((a, b) => a - b);
+  const m = delais.length;
+  return {
+    du,
+    au,
+    journees: lignes.map((l) => ({ date: l.j.date, lieu: l.j.lieu, avis: l.avis.length })),
+    avis: tous.length,
+    resultats: tous.length > SEUIL_AIPD ? { renseignes: r.renseignes, nonIndispensable: r.non, consultation: r.consultation, exerese: r.exerese } : null,
+    delais: m > SEUIL_AIPD
+      ? {
+          mesures: m,
+          medianeH: m % 2 ? delais[(m - 1) / 2] : (delais[m / 2 - 1] + delais[m / 2]) / 2,
+          sous24h: delais.filter((d) => d <= 24).length,
+          sous48h: delais.filter((d) => d <= 48).length,
+          sous96h: delais.filter((d) => d <= 96).length,
+        }
+      : null,
+  };
 }

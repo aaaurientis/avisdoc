@@ -25,6 +25,41 @@ export const COULEURS = {
   carte: "#ECE6DC",
 };
 
+export interface Besoins {
+  /** Consultation conseillée + exérèse. */
+  total: { n: number; p: number; reference: number };
+  consultation: { n: number; p: number; reference: number };
+  exerese: { n: number; p: number; reference: number };
+  /** Base de la moyenne AvisDoc (nombre d'avis). */
+  baseReference: number;
+}
+
+/** « 5 points de plus que la moyenne AvisDoc » / « dans la moyenne AvisDoc ». */
+export function ecartMoyenne(p: number, reference: number): string {
+  const d = Math.round(p - reference);
+  if (Math.abs(d) <= 1) return "dans la moyenne AvisDoc";
+  return `${Math.abs(d)} point${Math.abs(d) > 1 ? "s" : ""} ${d > 0 ? "au-dessus" : "en dessous"} de la moyenne AvisDoc`;
+}
+
+/** Pourcentages arrondis dont la somme fait exactement 100 (méthode du plus fort reste). */
+export function centPourCent(valeurs: number[]): number[] {
+  const total = valeurs.reduce((s, v) => s + v, 0);
+  if (!total) return valeurs.map(() => 0);
+  const bruts = valeurs.map((v) => (v / total) * 100);
+  const arrondis = bruts.map(Math.floor);
+  let reste = 100 - arrondis.reduce((s, v) => s + v, 0);
+  for (const i of bruts.map((b, i) => [b - Math.floor(b), i]).sort((a, b) => b[0] - a[0]).map(([, i]) => i)) {
+    if (reste-- <= 0) break;
+    arrondis[i]++;
+  }
+  return arrondis;
+}
+/** « 100 % des avis rendus en moins de 96 h » + « délai médian : 19 h ». */
+export const phrasesDelais = (d: { p96: number; medianeH: number }): [string, string] => [
+  `${d.p96} % des avis rendus en moins de 96 h`,
+  `délai médian entre la demande et l'avis : ${d.medianeH} h`,
+];
+
 /** Tout ce que le rapport affiche, calculé une fois (page et PDF disent la même chose). */
 export interface ContenuRapport {
   nomFichier: string;
@@ -34,13 +69,17 @@ export interface ContenuRapport {
   edite: string;
   donneesArretees: string | null;
   chiffres: [string, string][];
-  recos: { label: string; p: number; n: number; couleur: string }[];
+  recos: { label: string; p: number; n: number; couleur: string; reference?: number }[];
+  /** Besoins de nouvelles consultations, avec la moyenne AvisDoc en référence. */
+  besoins: Besoins | null;
   texteRecos: string;
-  /** Absent quand le délai repose sur trop peu d'avis mesurés. */
-  delais: [string, string][] | null;
+  /** Délai de réponse, en une ligne. Absent quand il repose sur trop peu d'avis mesurés. */
+  delais: { p96: number; medianeH: number } | null;
   /** Absent pour le rapport d'une seule journée. */
   /** `niveau` 1 : créneau d'une journée regroupée, sous sa journée principale. */
-  journees: { date: string; lieu: string; avis: string; suivi?: string; niveau?: 0 | 1 }[] | null;
+  journees: { date: string; lieu: string; avis: string; suivi?: string; suiviP?: number | null; niveau?: 0 | 1 }[] | null;
+  /** Repère des barres de suivi : moyenne AvisDoc (% d'avis orientant vers un dermatologue). */
+  moyenneSuivi?: number | null;
   note: string;
   moisEdition: string;
 }
@@ -162,7 +201,47 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
     police("HG400", 7.6, COULEURS.ardoise);
     paragraphe(libelle, x + 3.6, y + 15.2, lCarte - 7, 3.4);
   });
-  y += hCarte + 10;
+  y += hCarte + 6;
+
+  // ── Besoins de nouvelles consultations (mis en avant) ──
+  if (c.besoins) {
+    const b = c.besoins;
+    const hB0 = 32;
+    carte(L, y, LARGEUR, hB0, "#FDF1EA", "#F6D3BE");
+    police("HG700", 7, COULEURS.orange);
+    texte("BESOINS DE NOUVELLES CONSULTATIONS", L + 5, y + 6.5, { espacement: 0.4 });
+    const lGauche = 74;
+    police("NR600", 26, COULEURS.orange);
+    texte(b.total.n.toLocaleString("fr-FR"), L + 5, y + 17.5);
+    const lNombre = doc.getTextWidth(net(b.total.n.toLocaleString("fr-FR")));
+    police("HG400", 8.4, COULEURS.marine);
+    paragraphe("personnes orientées vers un dermatologue", L + 7 + lNombre, y + 13.4, Math.min(38, lGauche - lNombre - 12), 3.6);
+    police("HG700", 8.4, COULEURS.marine);
+    texte(`${Math.round(b.total.p)} % des avis`, L + 5, y + 24.5);
+    police("HG400", 7.6, COULEURS.ardoise);
+    texte(`Moyenne AvisDoc : ${Math.round(b.total.reference)} %`, L + 5, y + 28.4);
+    const colonnes: [string, { n: number; p: number; reference: number }][] = [
+      ["Consultation conseillée", b.consultation],
+      ["Exérèse indispensable", b.exerese],
+    ];
+    const xCol = L + lGauche + 4;
+    const lCol = (R - 5 - xCol - 4) / 2;
+    doc.setDrawColor("#F6D3BE");
+    doc.setLineWidth(0.3);
+    doc.line(xCol - 3, y + 10, xCol - 3, y + hB0 - 4);
+    colonnes.forEach(([libelle, v], i) => {
+      const xc = xCol + i * (lCol + 4);
+      police("NR600", 17, COULEURS.marine);
+      texte(`${Math.round(v.p)} %`, xc, y + 17);
+      police("HG400", 7.6, COULEURS.marine);
+      paragraphe(`${libelle} (${v.n.toLocaleString("fr-FR")} avis)`, xc, y + 22.4, lCol, 3.3);
+      police("HG400", 7.2, COULEURS.ardoise);
+      texte(`Moyenne AvisDoc : ${Math.round(v.reference)} %`, xc, y + 28.4);
+    });
+    y += hB0 + 9;
+  } else {
+    y += 4;
+  }
 
   // ── 01 Recommandations ──
   y = titreSection("01", "Ce que les dermatologues ont recommandé", y);
@@ -194,6 +273,10 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
     doc.roundedRect(L, y - 2.6, 2.8, 2.8, 0.5, 0.5, "F");
     police("HG400", 9, COULEURS.marine);
     texte(r.label, L + 5.5, y);
+    if (r.reference !== undefined) {
+      police("HG400", 7.6, COULEURS.taupe);
+      texte(`moy. AvisDoc ${Math.round(r.reference)} %`, 146, y, { align: "right" });
+    }
     police("HG700", 9, COULEURS.marine);
     texte(`${r.p} %`, 166, y, { align: "right" });
     police("HG400", 9, COULEURS.ardoise);
@@ -204,22 +287,18 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
   police("HG400", 8.6, COULEURS.ardoise);
   y += paragraphe(c.texteRecos, L, y, LARGEUR, 4.1);
 
-  // ── 02 Délais ──
-  let numero = 2;
+  // ── Délai de réponse : un bandeau d'une ligne ──
+  const numero = 2;
   if (c.delais) {
-    y += 7;
-    y = titreSection(`0${numero++}`, "La rapidité des avis", y);
-    const lD = (LARGEUR - 2 * ecart) / 3;
-    const hD = 17;
-    c.delais.forEach(([valeur, libelle], i) => {
-      const xd = L + i * (lD + ecart);
-      carte(xd, y, lD, hD, COULEURS.cyanClair);
-      police("NR600", 17, COULEURS.marine);
-      texte(valeur, xd + 3.6, y + 8.4);
-      police("HG400", 7.6, COULEURS.ardoise);
-      paragraphe(libelle, xd + 3.6, y + 13, lD - 7, 3.4);
-    });
-    y += hD;
+    y += 4;
+    const [fort, detail] = phrasesDelais(c.delais).map(net);
+    carte(L, y, LARGEUR, 8, COULEURS.cyanClair);
+    police("HG700", 8.4, COULEURS.marine);
+    texte(fort, L + 4, y + 5.2);
+    const lFort = doc.getTextWidth(fort);
+    police("HG400", 8.4, COULEURS.ardoise);
+    texte(` · ${detail}`, L + 4 + lFort, y + 5.2);
+    y += 8;
   }
 
   // La note de méthode, mesurée d'avance : elle doit tenir sous le tableau.
@@ -235,8 +314,12 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       doc.addPage();
       y = 18;
     }
-    y = titreSection(`0${numero++}`, "Les journées", y);
+    y = titreSection(`0${numero}`, "Les journées", y);
     const colLieu = L + 42;
+    // Barre du suivi avec un repère à la moyenne AvisDoc (si les données le permettent).
+    const barres = c.moyenneSuivi != null && c.journees.some((j) => j.suiviP != null);
+    const xBarre = R - 86;
+    const lBarre = 28;
     const hEntete = 7;
     const hLigne = 6.2;
     const entete = () => {
@@ -246,6 +329,7 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       const yt = y + hEntete / 2 + 1.1; // centré verticalement
       texte("Date", L + 3, yt);
       texte("Lieu", colLieu, yt);
+      if (barres) texte("vs moyenne AvisDoc", xBarre, yt);
       texte("Suivi nécessaire", R - 30, yt, { align: "right" });
       texte("Avis rendus", R - 3, yt, { align: "right" });
       y += hEntete;
@@ -273,14 +357,35 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       const yt = y + hLigne / 2 + 1.1;
       police("HG400", sous ? 7.6 : 8.5, sous ? COULEURS.ardoise : COULEURS.marine);
       texte(net(sous ? `- ${j.date}` : j.date), sous ? L + 7 : L + 3, yt);
-      const lieu = doc.splitTextToSize(net(j.lieu), R - 62 - colLieu)[0] as string;
+      const lieu = doc.splitTextToSize(net(j.lieu), (barres ? xBarre - 3 : R - 62) - colLieu)[0] as string;
       texte(lieu, colLieu, yt);
       police("HG400", sous ? 7.6 : 8.5, sous ? COULEURS.ardoise : COULEURS.marine);
+      if (barres && j.suiviP != null) {
+        const hb = sous ? 1.8 : 2.4;
+        const yb = y + hLigne / 2 - hb / 2;
+        doc.setFillColor(COULEURS.filet);
+        doc.roundedRect(xBarre, yb, lBarre, hb, hb / 2, hb / 2, "F");
+        const lp = Math.max(hb, (Math.min(100, j.suiviP) / 100) * lBarre);
+        doc.setFillColor(j.suiviP > (c.moyenneSuivi as number) + 1 ? COULEURS.orange : COULEURS.cyan);
+        doc.roundedRect(xBarre, yb, lp, hb, hb / 2, hb / 2, "F");
+        const xm = xBarre + (Math.min(100, c.moyenneSuivi as number) / 100) * lBarre;
+        doc.setDrawColor(COULEURS.marine);
+        doc.setLineWidth(0.45);
+        doc.line(xm, yb - 1.1, xm, yb + hb + 1.1);
+      }
       texte(j.suivi ?? "—", R - 30, yt, { align: "right" });
       police(sous ? "HG400" : "HG700", sous ? 7.6 : 8.5, sous ? COULEURS.ardoise : COULEURS.marine);
       texte(j.avis, R - 3, yt, { align: "right" });
       y += hLigne;
     });
+    if (barres) {
+      y += 4.5;
+      doc.setDrawColor(COULEURS.marine);
+      doc.setLineWidth(0.45);
+      doc.line(L + 1, y - 2.4, L + 1, y + 0.6);
+      police("HG400", 7.4, COULEURS.ardoise);
+      texte(`Moyenne AvisDoc : ${Math.round(c.moyenneSuivi as number)} % des avis orientent vers un dermatologue`, L + 3, y);
+    }
   }
 
   // ── Méthode, en bas de la dernière page ──

@@ -27,6 +27,8 @@ export interface Expertise {
   date: string;
   lieu: string;
   numero: number | null;
+  /** Rattachée à une journée historique (recomposée : envoyée hors planning avant la plateforme). */
+  historique?: boolean;
 }
 
 const normaliser = (s: string) =>
@@ -104,7 +106,10 @@ export function lireExpertises(texte: string): ExtractionExpertises {
 
 // ── Rattachement aux journées ────────────────────────────────────────────────
 
-export const enJournee = (e: Expertise) => !!e.date && e.numero !== null;
+/** Dans l'export, avec sa journée (date d'événement + numéro). */
+const dansExport = (e: Expertise) => !!e.date && e.numero !== null;
+/** Avis rendu en journée : journée de l'export, ou journée historique recomposée. */
+export const enJournee = (e: Expertise) => dansExport(e) || !!e.historique;
 
 const cle = (date: string, lieu: string, numero: number | null) => `${date}|${normaliser(lieu)}|${numero ?? ""}`;
 export const cleJournee = (j: JourneeDepistage) =>
@@ -114,13 +119,23 @@ export const cleJournee = (j: JourneeDepistage) =>
 export function parJournee(expertises: Expertise[]): Map<string, Expertise[]> {
   const m = new Map<string, Expertise[]>();
   for (const e of expertises) {
-    if (!enJournee(e)) continue;
+    if (!dansExport(e)) continue;
     const k = cle(e.date, e.lieu, e.numero);
     const l = m.get(k);
     if (l) l.push(e);
     else m.set(k, [e]);
   }
   return m;
+}
+
+/**
+ * Marque les expertises des journées historiques (recomposition) : elles comptent « en journée ».
+ * Renvoie le même tableau si rien ne change.
+ */
+export function marquerHistorique(expertises: Expertise[], idsHistoriques: Iterable<string>): Expertise[] {
+  const ids = new Set(idsHistoriques);
+  if (!ids.size && !expertises.some((e) => e.historique)) return expertises;
+  return expertises.map((e) => (ids.has(e.id) === !!e.historique ? e : { ...e, historique: ids.has(e.id) }));
 }
 
 /**
@@ -172,6 +187,7 @@ export interface Delais {
   p90: number | null;
   sous24h: number;
   sous48h: number;
+  sous96h: number;
 }
 
 export function delais(liste: Expertise[]): Delais {
@@ -183,6 +199,7 @@ export function delais(liste: Expertise[]): Delais {
     p90: v.length ? quantile(v, 0.9) : null,
     sous24h: v.filter((x) => x <= 24).length,
     sous48h: v.filter((x) => x <= 48).length,
+    sous96h: v.filter((x) => x <= 96).length,
   };
 }
 
@@ -333,3 +350,35 @@ export const rapportPossible = (nbDossiers: number) => nbDossiers > SEUIL_RAPPOR
 /** Ce qui s'affiche à la place d'un résultat masqué, et pourquoi. */
 export const MASQUE = "—";
 export const MOTIF_MASQUE = `Masqué : ${SEUIL_AIPD} dossiers ou moins (règle de l'AIPD).`;
+
+// ── Besoins de consultation et moyenne AvisDoc ──────────────────────────────
+
+export interface Repartition {
+  /** Avis dont la recommandation est renseignée (base des pourcentages). */
+  renseignes: number;
+  non: number;
+  consultation: number;
+  exerese: number;
+  /** Proportions (0–100, non arrondies) sur les avis renseignés. */
+  pConsultation: number;
+  pExerese: number;
+  /** Consultation conseillée + exérèse : besoins de nouvelles consultations. */
+  pOrientation: number;
+}
+
+export function repartition(liste: Expertise[]): Repartition {
+  const r = { renseignes: 0, non: 0, consultation: 0, exerese: 0 };
+  for (const e of new Map(liste.map((x) => [x.id, x])).values()) {
+    const i = issueDe(e);
+    if (!i) continue;
+    r.renseignes++;
+    if (i === "non-indispensable") r.non++;
+    else if (i === "consultation") r.consultation++;
+    else r.exerese++;
+  }
+  const p = (n: number) => (r.renseignes ? (n / r.renseignes) * 100 : 0);
+  return { ...r, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };
+}
+
+/** Moyenne AvisDoc : tous les avis rendus lors des journées de dépistage. */
+export const moyenneAvisdoc = (index: Map<string, Expertise[]>): Repartition => repartition([...index.values()].flat());

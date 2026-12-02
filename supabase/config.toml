@@ -127,6 +127,9 @@ verify_jwt = true
 
 # Réseau d'aval : import RPPS d'un département et transitions d'état. Droit
 # « sante » revérifié dans la fonction.
+[functions.rpps-dermatologues]
+verify_jwt = true
+
 [functions.reseau-import]
 verify_jwt = true
 
