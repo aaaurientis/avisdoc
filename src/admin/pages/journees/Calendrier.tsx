@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { requisMasque } from "../../lib/masquage";
 import { CadreJournees, Choix, ListeJourneesGroupees, boutonCls, capitale, jour } from "./commun";
+import AccesDermatos from "./AccesDermatos";
 
 const JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
@@ -218,6 +219,8 @@ function Contenu() {
           <p className="px-5 py-4 text-sm text-muted-foreground">Aucune journée ce jour-là.</p>
         )}
       </Card>
+
+      <AccesDermatos journees={journees} />
 
       <ListeJournees journees={journees} />
     </>

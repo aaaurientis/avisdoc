@@ -154,24 +154,62 @@ async function trajetsGoogle(origine: Point, dests: Point[]): Promise<Trajet[]> 
   return out;
 }
 
-const CLE_CACHE = "avisdoc.journees.dermatos.v2";
-function lireCache(): Record<string, { origine: Point; liste: DermatoProche[] }> {
-  try {
-    return JSON.parse(localStorage.getItem(CLE_CACHE) ?? "{}");
-  } catch {
-    return {};
-  }
+// ── Résultats gardés par lieu (admin_lieux_dermatos, migration 0107) ────────────
+
+export type ResultatLieu = { origine: Point; liste: DermatoProche[] };
+
+/** Clé d'un lieu : l'adresse sans accents, ponctuation ni casse. */
+export const cleLieu = (adresse: string) =>
+  adresse.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+export interface LigneLieu {
+  cle: string;
+  adresse: string;
+  premier_min: number | null;
+  premier_km: number | null;
+  moyenne_km: number | null;
+  estime: boolean;
+  calcule_le: string;
 }
-function ecrireCache(cle: string, v: { origine: Point; liste: DermatoProche[] }) {
-  try {
-    const c = lireCache();
-    c[cle] = v;
-    const cles = Object.keys(c);
-    for (const k of cles.slice(0, Math.max(0, cles.length - 200))) delete c[k];
-    localStorage.setItem(CLE_CACHE, JSON.stringify(c));
-  } catch {
-    /* stockage indisponible */
+
+/** Tous les lieux déjà calculés (sans le détail). */
+export async function lieuxCalcules(): Promise<Map<string, LigneLieu>> {
+  const out = new Map<string, LigneLieu>();
+  for (let de = 0; de < 20_000; de += 1000) {
+    const { data, error } = await sb.from("admin_lieux_dermatos").select("cle, adresse, premier_min, premier_km, moyenne_km, estime, calcule_le").order("cle").range(de, de + 999);
+    if (error) {
+      if (/relation|does not exist|schema cache/i.test(error.message)) throw new Error("Migration 0107 (accès aux dermatologues) à exécuter.");
+      throw new Error(error.message);
+    }
+    for (const l of (data ?? []) as LigneLieu[]) out.set(l.cle, l);
+    if (!data || data.length < 1000) break;
   }
+  return out;
+}
+
+async function lireLieu(adresse: string): Promise<ResultatLieu | null> {
+  const { data } = await sb.from("admin_lieux_dermatos").select("lat, lng, dermatos").eq("cle", cleLieu(adresse)).maybeSingle();
+  if (!data || data.lat == null) return null;
+  return { origine: { lat: data.lat, lng: data.lng }, liste: (data.dermatos ?? []) as DermatoProche[] };
+}
+
+async function enregistrerLieu(adresse: string, r: ResultatLieu): Promise<void> {
+  const p = r.liste[0];
+  const routes = r.liste.map((d) => d.trajetKm ?? d.km);
+  const { error } = await sb.from("admin_lieux_dermatos").upsert({
+    cle: cleLieu(adresse), adresse, lat: r.origine.lat, lng: r.origine.lng, dermatos: r.liste,
+    premier_min: p?.trajetMin ?? null, premier_km: p ? p.trajetKm ?? p.km : null,
+    moyenne_km: routes.length ? routes.reduce((s, x) => s + x, 0) / routes.length : null,
+    estime: r.liste.some((d) => d.estime), calcule_le: new Date().toISOString(),
+  });
+  if (error) console.warn("Enregistrement de l'accès aux dermatologues impossible :", error.message);
+}
+
+/** Calcule (5 plus proches + trajets) et enregistre le résultat d'un lieu. */
+export async function calculerLieu(adresse: string, suivre: (m: string) => void = () => {}): Promise<ResultatLieu> {
+  const r = await calculer(adresse, suivre);
+  await enregistrerLieu(adresse, r);
+  return r;
 }
 
 async function calculer(adresse: string, suivre: (m: string) => void): Promise<{ origine: Point; liste: DermatoProche[] }> {
@@ -234,8 +272,8 @@ const duree = (min: number | null) => {
 };
 
 export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: string }) {
-  const cle = `${j.date}|${adresse.trim().toLowerCase()}`;
-  const [etat, setEtat] = useState<{ origine: Point; liste: DermatoProche[] } | null>(() => lireCache()[cle] ?? null);
+  const cle = cleLieu(adresse);
+  const [etat, setEtat] = useState<ResultatLieu | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [charge, setCharge] = useState(false);
   const [etape, setEtape] = useState("");
@@ -258,9 +296,9 @@ export function DermatosProches({ j, adresse }: { j: JourneeDepistage; adresse: 
     setCharge(true);
     setErreur(null);
     try {
-      const r = await calculer(adresse, setEtape);
+      // Déjà calculé pour ce lieu (même adresse) : relu, sauf « Recalculer ».
+      const r = (!forcer && (await lireLieu(adresse))) || (await calculerLieu(adresse, setEtape));
       setEtat(r);
-      ecrireCache(cle, r);
     } catch (e) {
       setErreur((e as Error).message || "Recherche impossible.");
     } finally {
