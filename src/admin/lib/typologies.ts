@@ -113,17 +113,55 @@ const RENOMMAGES: Record<string, string> = {
   vinci: "EUROVIA BRETAGNE",
 };
 
-/** « Groupama » sans précision reconnue : la fédération du Cher (validé le 2026-12-02). */
+/**
+ * « Groupama » sans précision reconnue : la fédération du Cher, mais seulement dans un département
+ * où cette caisse a déjà tenu des journées (validé le 2026-12-02). Ailleurs : non rapproché.
+ */
 const PAR_DEFAUT: Record<string, string> = {
   groupama: "FED DEPART CAISSES LOCALES ASSUR DU CHER",
 };
 
-export function clientHistorique(client: string, precision: string | null | undefined): string {
+/** Le département d'un lieu, lu dans son code postal (« 18000 Bourges » → « 18 », « 97411 » → « 974 »). */
+export function departementDe(lieu: string | null | undefined): string | null {
+  const cp = (lieu ?? "").match(/\b(\d{5})\b/)?.[1];
+  if (!cp) return null;
+  if (cp.startsWith("97") || cp.startsWith("98")) return cp.slice(0, 3);
+  if (cp.startsWith("20")) return "20"; // Corse : 2A et 2B partagent les codes 20xxx
+  return cp.slice(0, 2);
+}
+
+/** Départements où chaque client (nom normalisé) a déjà tenu des journées. */
+export type DepartementsActifs = Map<string, Set<string>>;
+
+export function departementsActifs(journees: { client: string; lieu: string }[]): DepartementsActifs {
+  const m: DepartementsActifs = new Map();
+  for (const j of journees) {
+    const d = departementDe(j.lieu);
+    if (!d) continue;
+    const c = normaliserNom(j.client);
+    m.set(c, (m.get(c) ?? new Set()).add(d));
+  }
+  return m;
+}
+
+/** Le payeur lu dans la précision seulement (sans client par défaut) ; null si rien de sûr. */
+export function clientDeLaPrecision(client: string, precision: string | null | undefined): string | null {
   const c = normaliserNom(client);
   if (RENOMMAGES[c]) return RENOMMAGES[c];
   const mots = new Set(normaliserNom(precision ?? "").split(" ").filter(Boolean));
   const trouves = PRECISIONS.filter((p) => p.client === c && p.mots.some((m) => mots.has(m)));
-  if (trouves.length === 1) return trouves[0].qonto;
-  // Sans précision reconnue (ou deux payeurs possibles) : le client par défaut du nom, s'il y en a un.
-  return PAR_DEFAUT[c] ?? client;
+  return trouves.length === 1 ? trouves[0].qonto : null;
+}
+
+export function clientHistorique(
+  client: string,
+  precision: string | null | undefined,
+  departement: string | null = null,
+  actifs: DepartementsActifs = new Map(),
+): string {
+  const sur = clientDeLaPrecision(client, precision);
+  if (sur) return sur;
+  // Sans précision reconnue : le client par défaut, s'il a déjà tenu des journées dans ce département.
+  const defaut = PAR_DEFAUT[normaliserNom(client)];
+  return defaut && departement && actifs.get(normaliserNom(defaut))?.has(departement) ? defaut : client;
 }

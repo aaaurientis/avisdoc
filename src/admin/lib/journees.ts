@@ -4,7 +4,7 @@
 // une ligne par journée (client, devis, expert, lieu, confirmations, dermatoscope…).
 // Fonctions pures (sans réseau) : testées dans journees.test.ts.
 
-import { clientHistorique, CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
+import { clientDeLaPrecision, clientHistorique, departementDe, departementsActifs, CRITERES, REGLES_DEFAUT, type Regles } from "./typologies";
 
 export interface FichierS3 {
   key: string;
@@ -303,9 +303,18 @@ export function ajouterHistorique(journees: JourneeDepistage[], lignes: LigneHis
   const cleDe = (date: string, client: string, lieu: string) => `${date}|${sansAccents(client).trim()}|${villeDe(lieu)}`;
   const deja = new Set(journees.map((j) => cleDe(j.date, j.client, j.lieu)));
   const ajout: JourneeDepistage[] = [];
+  const lieuDe = (l: LigneHistorique) => [l.lieu, l.code_postal].filter(Boolean).join(" ");
+  // Départements déjà tenus par chaque client : l'extraction, plus les journées historiques au payeur sûr.
+  const actifs = departementsActifs([
+    ...journees,
+    ...lignes.flatMap((l) => {
+      const c = clientDeLaPrecision(l.client, l.client_precision);
+      return c ? [{ client: c, lieu: lieuDe(l) }] : [];
+    }),
+  ]);
   lignes.forEach((l, n) => {
-    const lieu = [l.lieu, l.code_postal].filter(Boolean).join(" ");
-    const client = clientHistorique(l.client, l.client_precision);
+    const lieu = lieuDe(l);
+    const client = clientHistorique(l.client, l.client_precision, departementDe(lieu), actifs);
     const dejaLa = (c: string) => deja.has(cleDe(l.date, c, lieu)) || deja.has(cleDe(l.date, c, l.lieu));
     if (dejaLa(l.client) || dejaLa(client)) return;
     ajout.push({
