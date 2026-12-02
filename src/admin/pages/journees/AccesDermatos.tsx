@@ -3,20 +3,15 @@
 // et la distance moyenne des 5 plus proches (fichier RPPS, API Routes) : médiane, moyenne, répartition,
 // journées les plus isolées. Calcul en lot pour les lieux pas encore calculés (une fois par lieu).
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Car, Loader2 } from "lucide-react";
 import { Card, SectionLabel } from "../../components/ui";
 import { cn } from "@/lib/utils";
 import { blocsJournees, type JourneeDepistage } from "../../lib/journees";
 import { cleDe, useFichesLogistiques } from "../../data/logistiqueRepo";
-import { calculerLieu, cleLieu, lieuxCalcules, type LigneLieu } from "./DermatosProches";
+import { calculerLieu, cleLieu, duree, rechargerLieux, useLieuxDermatos } from "./DermatosProches";
 import { jour } from "./commun";
 
-const duree = (min: number | null | undefined) => {
-  if (min == null) return "—";
-  const m = Math.round(min);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
-};
 const mediane = (v: number[]) => {
   if (!v.length) return null;
   const s = [...v].sort((a, b) => a - b);
@@ -33,14 +28,8 @@ const TRANCHES: [string, (m: number) => boolean][] = [
 
 export default function AccesDermatos({ journees }: { journees: JourneeDepistage[] }) {
   const fiches = useFichesLogistiques();
-  const [lieux, setLieux] = useState<Map<string, LigneLieu> | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
+  const { lieux, erreur } = useLieuxDermatos();
   const [progres, setProgres] = useState<string | null>(null);
-
-  const recharger = () => lieuxCalcules().then(setLieux).catch((e: Error) => setErreur(e.message));
-  useEffect(() => {
-    void recharger();
-  }, []);
 
   // Une journée par regroupement (même client, même ville, jours consécutifs), avec son adresse.
   const lignes = useMemo(
@@ -69,7 +58,7 @@ export default function AccesDermatos({ journees }: { journees: JourneeDepistage
       }
     }
     setProgres(erreurs ? `Terminé : ${erreurs} lieu(x) introuvable(s) ou en erreur.` : "Terminé.");
-    await recharger();
+    await rechargerLieux();
   };
   const enCours = !!progres?.startsWith("Calcul");
 

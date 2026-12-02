@@ -187,6 +187,30 @@ export async function lieuxCalcules(): Promise<Map<string, LigneLieu>> {
   return out;
 }
 
+// Résultats partagés entre la liste des journées, les statistiques et le bloc d'une journée.
+let lieuxCache: Map<string, LigneLieu> | null = null;
+let lieuxEnCours: Promise<void> | null = null;
+let lieuxErreur: string | null = null;
+const abonnesLieux = new Set<() => void>();
+export function rechargerLieux(): Promise<void> {
+  lieuxEnCours = lieuxCalcules()
+    .then((m) => { lieuxCache = m; lieuxErreur = null; })
+    .catch((e: Error) => { lieuxErreur = e.message; lieuxCache ??= new Map(); })
+    .finally(() => abonnesLieux.forEach((f) => f()));
+  return lieuxEnCours;
+}
+/** Lieux déjà calculés (chargés une fois, rafraîchis après chaque calcul). */
+export function useLieuxDermatos(): { lieux: Map<string, LigneLieu> | null; erreur: string | null } {
+  const [, maj] = useState(0);
+  useEffect(() => {
+    const f = () => maj((n) => n + 1);
+    abonnesLieux.add(f);
+    if (!lieuxCache && !lieuxEnCours) void rechargerLieux();
+    return () => { abonnesLieux.delete(f); };
+  }, []);
+  return { lieux: lieuxCache, erreur: lieuxErreur };
+}
+
 async function lireLieu(adresse: string): Promise<ResultatLieu | null> {
   const { data } = await sb.from("admin_lieux_dermatos").select("lat, lng, dermatos").eq("cle", cleLieu(adresse)).maybeSingle();
   if (!data || data.lat == null) return null;
@@ -203,6 +227,14 @@ async function enregistrerLieu(adresse: string, r: ResultatLieu): Promise<void> 
     estime: r.liste.some((d) => d.estime), calcule_le: new Date().toISOString(),
   });
   if (error) console.warn("Enregistrement de l'accès aux dermatologues impossible :", error.message);
+  else if (lieuxCache) {
+    lieuxCache = new Map(lieuxCache).set(cleLieu(adresse), {
+      cle: cleLieu(adresse), adresse, premier_min: p?.trajetMin ?? null, premier_km: p ? p.trajetKm ?? p.km : null,
+      moyenne_km: routes.length ? routes.reduce((s, x) => s + x, 0) / routes.length : null,
+      estime: r.liste.some((d) => d.estime), calcule_le: new Date().toISOString(),
+    });
+    abonnesLieux.forEach((f) => f());
+  }
 }
 
 /** Calcule (5 plus proches + trajets) et enregistre le résultat d'un lieu. */
@@ -265,8 +297,8 @@ async function calculer(adresse: string, suivre: (m: string) => void): Promise<{
   return { origine, liste };
 }
 
-const duree = (min: number | null) => {
-  if (min === null) return "—";
+export const duree = (min: number | null | undefined) => {
+  if (min == null) return "—";
   const m = Math.round(min);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 };
