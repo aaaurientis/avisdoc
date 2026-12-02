@@ -47,7 +47,7 @@ function changer(p: Partial<EtatJournees>) {
     etat.extraction = ex ? { ...ex, journees: ajouterHistorique(ex.journees, etat.historique) } : null;
     // Les expertises des journées historiques suivent les journées affichées.
     if (etatExp.expertises.length) {
-      const expertises = marquerHistorique(etatExp.expertises, etat.extraction?.journees ?? []);
+      const expertises = marquerHistorique(etatExp.expertises, idsHistoriques());
       etatExp = { ...etatExp, expertises, index: indexer(expertises) };
       abonnesExp.forEach((f) => f());
     }
@@ -72,7 +72,8 @@ export async function rechargerTypologies(): Promise<void> {
 export async function chargerJournees(): Promise<void> {
   changer({ statut: "chargement", erreur: null });
   void rechargerTypologies();
-  void listerHistorique().then((historique) => changer({ historique }));
+  historiqueLu = null;
+  void lireHistorique();
   try {
     const s3 = await listerExtractions();
     if (s3.fichiers.length) {
@@ -158,6 +159,16 @@ function changerExp(p: Partial<EtatExpertises>) {
   abonnesExp.forEach((f) => f());
 }
 
+/** Dossiers des journées historiques recomposées (journees_historique.expertises_ids). */
+const idsHistoriques = () => etat.historique.flatMap((l) => l.expertises_ids ?? []);
+
+/** Journées historiques lues une fois, même sans ouvrir le module Journées (Statistiques, tableau de bord). */
+let historiqueLu: Promise<void> | null = null;
+function lireHistorique(): Promise<void> {
+  historiqueLu ??= listerHistorique().then((historique) => changer({ historique }));
+  return historiqueLu;
+}
+
 /** Index des expertises par journée : export (date + lieu + numéro) et journées historiques (identifiants). */
 function indexer(expertises: Expertise[]): Map<string, Expertise[]> {
   return indexerHistorique(parJournee(expertises), expertises, etat.extraction?.journees ?? []);
@@ -165,13 +176,14 @@ function indexer(expertises: Expertise[]): Map<string, Expertise[]> {
 
 function appliquer(source: Source) {
   const lues = lireExpertises(source.texte);
-  const expertises = marquerHistorique(lues.expertises, etat.extraction?.journees ?? []);
+  const expertises = marquerHistorique(lues.expertises, idsHistoriques());
   const { colonnesManquantes } = lues;
   changerExp({ source, expertises, colonnesManquantes, index: indexer(expertises), info: null });
 }
 
 export async function chargerExpertises(): Promise<void> {
   changerExp({ statut: "chargement" });
+  void lireHistorique();
   try {
     const liste = await listerExpertises();
     changerExp({ fichiers: liste.fichiers });

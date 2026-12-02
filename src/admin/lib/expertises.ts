@@ -132,8 +132,8 @@ export function parJournee(expertises: Expertise[]): Map<string, Expertise[]> {
  * Marque les expertises des journées historiques (recomposition) : elles comptent « en journée ».
  * Renvoie le même tableau si rien ne change.
  */
-export function marquerHistorique(expertises: Expertise[], journees: JourneeDepistage[]): Expertise[] {
-  const ids = new Set(journees.filter((j) => j.historique).flatMap((j) => j.expertisesIds ?? []));
+export function marquerHistorique(expertises: Expertise[], idsHistoriques: Iterable<string>): Expertise[] {
+  const ids = new Set(idsHistoriques);
   if (!ids.size && !expertises.some((e) => e.historique)) return expertises;
   return expertises.map((e) => (ids.has(e.id) === !!e.historique ? e : { ...e, historique: ids.has(e.id) }));
 }
