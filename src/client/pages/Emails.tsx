@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import emailsData from "../data/emails.json";
 import { PageHeader } from "../../admin/components/ui";
 import { journeesRepo, type JourneeClient } from "../lib/journees";
+import { avecPartenaire, partenaireDe } from "../lib/partenaire";
 
 const dateFr = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -19,7 +20,7 @@ interface EmailsData {
 const DATA = emailsData as unknown as EmailsData;
 const LIBELLES: Record<string, string> = {
   "{{date}}": "Date", "{{lieu}}": "Lieu", "{{lien}}": "Lien d'inscription (facultatif)",
-  "{{entreprise}}": "Entreprise", "{{signature}}": "Signature",
+  "{{entreprise}}": "Société visitée", "{{signature}}": "Signature",
 };
 
 export function Emails({ entreprise }: { entreprise: string }) {
@@ -50,14 +51,18 @@ export function Emails({ entreprise }: { entreprise: string }) {
   function choisir(j: JourneeClient | undefined) {
     setJournee(j?.cle ?? "");
     if (!j) return;
+    const visitee = String(j.fiche?.societeVisitee ?? "").trim();
     setValeurs((v) => ({
       ...v,
+      ...("{{entreprise}}" in v ? { "{{entreprise}}": visitee || entreprise } : {}),
       ...("{{date}}" in v ? { "{{date}}": dateFr(j.date) } : {}),
       ...("{{lieu}}" in v ? { "{{lieu}}": [j.salle, j.lieu].filter(Boolean).join(", ") } : {}),
     }));
   }
 
   const lien = valeurs["{{lien}}"] || "";
+  // Partenaire en indirect : la société visitée n'est pas le titulaire de l'espace.
+  const partenaire = partenaireDe(valeurs["{{entreprise}}"] ?? "", entreprise);
 
   function substituer(t: string): string {
     let out = t;
@@ -66,11 +71,11 @@ export function Emails({ entreprise }: { entreprise: string }) {
       const remplacement = val || (token === "{{lien}}" ? "" : token);
       out = out.split(token).join(remplacement);
     }
-    return out;
+    return avecPartenaire(out, partenaire);
   }
   const tableau = useMemo(
     () => DATA.tableau_pratique.map(([k, v]) => [substituer(k), substituer(v)] as [string, string]),
-    [valeurs],
+    [valeurs, partenaire],
   );
 
   // Rendu d'un e-mail : objet, lignes de corps (avec marqueur TABLEAU) et texte de copie.
@@ -133,6 +138,11 @@ export function Emails({ entreprise }: { entreprise: string }) {
             </label>
           ))}
         </div>
+        {partenaire && (
+          <p className="mt-3 text-[12.5px] text-muted-foreground">
+            Les e-mails mentionnent « en partenariat avec <span className="font-semibold text-avisdoc-ink">{partenaire} et AvisDoc</span> ».
+          </p>
+        )}
       </div>
 
       {/* Tous les e-mails, à la suite, message dépliable */}

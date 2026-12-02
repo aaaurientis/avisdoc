@@ -37,6 +37,7 @@ export const FICHE_LOGISTIQUE: SectionFiche[] = [
     titre: "Identification de l'établissement",
     champs: [
       { cle: "entreprise", label: "Entreprise", type: "texte", fige: true },
+      { cle: "societeVisitee", label: "Société visitée (si la journée a lieu chez votre client)", type: "texte" },
       { cle: "adresse", label: "Adresse", type: "long" },
       { cle: "acces", label: "Code d'accès / étage / bâtiment", type: "texte" },
       { cle: "dates", label: "Date(s) de la journée", type: "texte", fige: true },
