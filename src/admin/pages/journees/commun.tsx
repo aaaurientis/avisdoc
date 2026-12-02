@@ -207,18 +207,7 @@ export function LigneJournee({
             {j.lieu || "lieu non renseigné"} · {j.requis || "requis non renseigné"}
           </span>
         </span>
-        {acces?.premier_min != null && (
-          <span
-            title={`Dermatologue le plus proche : ${duree(acces.premier_min)} en voiture, ${Math.round(acces.premier_km ?? 0)} km${acces.moyenne_km != null ? ` · 5 plus proches : ${Math.round(acces.moyenne_km)} km en moyenne` : ""}${acces.estime ? " (estimé)" : ""}`}
-            className={cn(
-              "hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold md:inline-flex",
-              acces.premier_min >= 60 ? "bg-avisdoc-coral-soft text-avisdoc-ink" : "bg-muted text-avisdoc-ink",
-            )}
-          >
-            <Car className="size-3.5 text-muted-foreground" />
-            {acces.estime ? "≈ " : ""}{duree(acces.premier_min)} · {Math.round(acces.premier_km ?? 0)} km
-          </span>
-        )}
+        <PastilleAcces acces={acces ? [acces] : []} />
         {avis.length > 0 && (
           <span className="hidden shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11.5px] font-semibold text-avisdoc-ink md:inline">
             {avis.length} avis
@@ -379,6 +368,16 @@ function LigneGroupe({
   const numeros = [...new Set(journees.map((j) => j.numero).filter((n): n is number => n !== null))].sort((a, b) => a - b);
   const auj = aujourdhuiISO();
   const aVenir = journees.find((j) => !estPassee(j, auj));
+  // Accès au dermatologue : un par lieu distinct des créneaux (souvent le même lieu).
+  const { lieux: accesLieux } = useLieuxDermatos();
+  const fiches = useFichesLogistiques();
+  const acces = [...new Map(
+    journees.flatMap((j) => {
+      const cle = cleLieu(String(fiches.get(cleDe(j))?.fiche?.adresse || j.lieu || ""));
+      const a = accesLieux?.get(cle);
+      return a ? [[cle, a] as const] : [];
+    }),
+  ).values()];
   return (
     <div className="border-b border-border last:border-b-0">
       <button type="button" onClick={basculer} className="flex w-full items-center gap-3 px-5 py-3 text-left text-[13px] transition-colors hover:bg-accent">
@@ -410,6 +409,7 @@ function LigneGroupe({
               : "requis non renseigné"}
           </span>
         </span>
+        <PastilleAcces acces={acces} />
         {ids.size > 0 && (
           <span className="hidden shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11.5px] font-semibold text-avisdoc-ink md:inline">{ids.size} avis</span>
         )}
@@ -419,6 +419,40 @@ function LigneGroupe({
       </button>
       {ouvert && <div className="border-t border-border">{children}</div>}
     </div>
+  );
+}
+
+type Acces = { premier_min: number | null; premier_km: number | null; moyenne_km?: number | null; estime?: boolean };
+
+/**
+ * Temps et distance jusqu'au dermatologue le plus proche. Plusieurs lieux (créneaux d'une journée
+ * regroupée) : la fourchette, du plus proche au plus loin ; un seul lieu ou des valeurs égales : la valeur.
+ */
+function PastilleAcces({ acces }: { acces: Acces[] }) {
+  const connus = acces.filter((a): a is Acces & { premier_min: number } => a.premier_min != null);
+  if (!connus.length) return null;
+  const mins = connus.map((a) => a.premier_min);
+  const kms = connus.map((a) => Math.round(a.premier_km ?? 0));
+  const estime = connus.some((a) => a.estime);
+  const plage = (v: number[], f: (n: number) => string) => {
+    const lo = Math.min(...v), hi = Math.max(...v);
+    return f(lo) === f(hi) ? f(lo) : `${f(lo)}–${f(hi)}`;
+  };
+  const texte = `${plage(mins, duree)} · ${plage(kms, (n) => String(n))} km`;
+  const titre = connus.length === 1
+    ? `Dermatologue le plus proche : ${duree(connus[0].premier_min)} en voiture, ${kms[0]} km${connus[0].moyenne_km != null ? ` · 5 plus proches : ${Math.round(connus[0].moyenne_km)} km en moyenne` : ""}${estime ? " (estimé)" : ""}`
+    : `Dermatologue le plus proche, sur les ${connus.length} lieux des créneaux : ${texte}${estime ? " (en partie estimé)" : ""}`;
+  return (
+    <span
+      title={titre}
+      className={cn(
+        "hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold md:inline-flex",
+        Math.max(...mins) >= 60 ? "bg-avisdoc-coral-soft text-avisdoc-ink" : "bg-muted text-avisdoc-ink",
+      )}
+    >
+      <Car className="size-3.5 text-muted-foreground" />
+      {estime ? "≈ " : ""}{texte}
+    </span>
   );
 }
 
