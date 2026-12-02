@@ -61,7 +61,8 @@ export default function ClientApp() {
           }
         >
           <Route path="/" element={<Bibliotheque clientId={clientId} />} />
-          <Route path="/journees" element={<Journees clientNom={clientNom ?? ""} />} />
+          <Route path="/journees" element={<Journees clientNom={clientNom ?? ""} vue="avenir" />} />
+          <Route path="/statistiques" element={<Journees clientNom={clientNom ?? ""} vue="stats" />} />
           <Route path="/emails" element={<Emails entreprise={clientNom ?? ""} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

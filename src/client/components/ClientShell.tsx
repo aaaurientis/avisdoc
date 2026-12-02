@@ -2,17 +2,19 @@
 // Reprend exactement le design du back-office (Sidebar admin) : mêmes tokens,
 // même logo, mêmes états actifs. La nav et le pied diffèrent (contexte client).
 import { NavLink } from "react-router-dom";
-import { CalendarDays, FileText, Mail, Power } from "lucide-react";
+import { BarChart3, CalendarDays, FileText, Mail, Power } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import AvisdocLogo from "@/components/AvisdocLogo";
 import { cn } from "@/lib/utils";
 import { Avatar } from "../../admin/components/ui";
 import { supabase } from "../lib/supabase";
-import { journeesRepo } from "../lib/journees";
+import { journeesRepo, suivreJournees, type ListeJournees } from "../lib/journees";
+import { ficheComplete } from "../../../supabase/functions/_shared/fiche-logistique";
 
 const NAV = [
   { to: "/", label: "Documents", icon: FileText, end: true },
-  { to: "/journees", label: "Journées", icon: CalendarDays, end: false },
+  { to: "/journees", label: "Journées à venir", icon: CalendarDays, end: false },
+  { to: "/statistiques", label: "Statistiques", icon: BarChart3, end: false },
   { to: "/emails", label: "E-mails", icon: Mail, end: false },
 ];
 
@@ -32,8 +34,14 @@ export default function ClientShell({
   children: ReactNode;
 }) {
   const [logo, setLogo] = useState<string | null>(null);
+  // Indicateur : fiches logistiques à remplir pour les journées à venir.
+  const [aRemplir, setARemplir] = useState(0);
   useEffect(() => {
     journeesRepo.logo().then(setLogo).catch(() => setLogo(null));
+    const compter = (d: ListeJournees) => setARemplir(d.journees.filter((j) => !j.passee && !ficheComplete(j.fiche)).length);
+    const fin = suivreJournees(compter);
+    journeesRepo.liste().then(compter).catch(() => setARemplir(0));
+    return fin;
   }, []);
 
   return (
@@ -66,8 +74,24 @@ export default function ClientShell({
                 )
               }
             >
-              <Icon className="size-[18px]" strokeWidth={2.2} />
-              {label}
+              {({ isActive }) => (
+                <>
+                  <Icon className="size-[18px]" strokeWidth={2.2} />
+                  {label}
+                  {to === "/journees" && aRemplir > 0 && (
+                    <span
+                      title={`${aRemplir} fiche${aRemplir > 1 ? "s" : ""} logistique${aRemplir > 1 ? "s" : ""} à remplir`}
+                      aria-label={`${aRemplir} fiche${aRemplir > 1 ? "s" : ""} à remplir`}
+                      className={cn(
+                        "ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5",
+                        isActive ? "bg-white text-avisdoc-ink" : "bg-avisdoc-coral text-white",
+                      )}
+                    >
+                      {aRemplir}
+                    </span>
+                  )}
+                </>
+              )}
             </NavLink>
           ))}
         </nav>

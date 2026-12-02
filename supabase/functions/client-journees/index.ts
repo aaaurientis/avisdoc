@@ -14,7 +14,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  bilanPeriode, lireExpertisesParJournee, lireJourneesClient, moyenneAvisdoc, s3Configure, statsJournee, type JourneeClient,
+  bilanPeriode, journeesHistoriquesClient, lireExpertisesParJournee, lireJourneesClient, moyenneAvisdoc, s3Configure, statsJournee,
+  type IndexAvis, type JourneeClient, type LigneHistorique,
 } from "../_shared/journees-export.ts";
 import { champsFiges, nettoyerFiche, type Fiche } from "../_shared/fiche-logistique.ts";
 
@@ -70,6 +71,17 @@ serve(async (req) => {
     }
     const today = aujourdhui();
 
+    // Journées historiques (avant la plateforme), recomposées : ajoutées aux journées passées.
+    // Table absente ou migration 0105 pas jouée : on continue sans elles.
+    let historique: LigneHistorique[] = [];
+    {
+      const { data, error } = await admin.from("journees_historique").select("date, client, lieu, code_postal, expertises_ids");
+      if (error) console.warn("journees_historique :", error.message);
+      else historique = (data ?? []) as LigneHistorique[];
+    }
+    journees = [...journees, ...journeesHistoriquesClient(historique, client.company ?? "", journees)].sort((a, b) => a.date.localeCompare(b.date));
+    const idsHistoriques = historique.flatMap((l) => l.expertises_ids ?? []);
+
     if (body.action === "liste") {
       const cles = journees.map((j) => j.cle);
       const { data: fiches } = cles.length
@@ -77,13 +89,13 @@ serve(async (req) => {
         : { data: [] as any[] };
       const ficheDe = new Map((fiches ?? []).map((f: any) => [f.cle, f]));
       const passees = journees.some((j) => j.date < today);
-      let index = new Map();
-      let moyenne = null;
+      let index: IndexAvis = { parCle: new Map(), parId: new Map() };
+      let moyenne: ReturnType<typeof moyenneAvisdoc> = null;
       let erreurStats: string | undefined;
       if (passees) {
         try {
           index = await lireExpertisesParJournee();
-          moyenne = moyenneAvisdoc(index);
+          moyenne = moyenneAvisdoc(index, idsHistoriques);
         } catch (e) {
           console.error(e);
           erreurStats = "Statistiques indisponibles pour le moment.";
@@ -102,6 +114,7 @@ serve(async (req) => {
           acces: j.acces,
           contact: [j.contactNom, j.contactTel, j.contactEmail].filter(Boolean).join(" · "),
           creneaux: Math.max(1, j.numeros.length),
+          historique: !!j.historique,
           passee: j.date < today,
           fiche: ficheDe.get(j.cle)?.fiche ?? null,
           ficheMajLe: ficheDe.get(j.cle)?.maj_le ?? null,
@@ -116,7 +129,7 @@ serve(async (req) => {
       const au = jour.test(String(body.au ?? "")) ? String(body.au) : "";
       const index = await lireExpertisesParJournee();
       const bilan = bilanPeriode(journees.filter((j) => j.date < today), index, du, au);
-      return json({ client: client.company, bilan, moyenne: moyenneAvisdoc(index) });
+      return json({ client: client.company, bilan, moyenne: moyenneAvisdoc(index, idsHistoriques) });
     }
 
     if (body.action === "fiche") {

@@ -10,7 +10,7 @@ import { useSearchParams } from "react-router-dom";
 import { CalendarRange } from "lucide-react";
 import { Download, Loader2, Printer } from "lucide-react";
 import logo from "@/assets/avisdoc-logo.png";
-import { centPourCent, ecartMoyenne, fabriquerPdfRapport, type Besoins, type ContenuRapport } from "./rapportPdf";
+import { centPourCent, ecartMoyenne, fabriquerPdfRapport, phrasesDelais, type Besoins, type ContenuRapport } from "./rapportPdf";
 import { useExpertises, useJournees } from "../../data/journeesStore";
 import { cleJournee, issueDe, moyenneAvisdoc, rapportPossible, repartition, resumer, SEUIL_RAPPORT, type Expertise, type Repartition } from "../../lib/expertises";
 import { blocsJournees, datesRegroupement, memeRegroupement, type JourneeDepistage } from "../../lib/journees";
@@ -226,6 +226,19 @@ export default function Rapport() {
 }
 
 /** Le PDF est préparé dès que le rapport est affiché (polices chargées) ; le clic l'enregistre aussitôt. */
+/** Barre du suivi nécessaire (%), avec un repère à la moyenne AvisDoc. */
+function BarreMoyenne({ p, reference, fin }: { p: number; reference: number; fin: boolean }) {
+  const h = fin ? 5 : 7;
+  return (
+    <div style={{ position: "relative", height: h + 6, display: "flex", alignItems: "center" }} title={`${Math.round(p)} % · moyenne AvisDoc ${Math.round(reference)} %`}>
+      <div style={{ position: "relative", width: "100%", height: h, borderRadius: 99, background: C.filet }}>
+        <div style={{ width: `${Math.min(100, p)}%`, height: "100%", borderRadius: 99, background: p > reference + 1 ? C.orange : C.cyan }} />
+      </div>
+      <div style={{ position: "absolute", left: `${Math.min(100, reference)}%`, top: 0, bottom: 0, width: 2, marginLeft: -1, background: C.marine }} />
+    </div>
+  );
+}
+
 /** Choix de la période du rapport (entre deux dates). */
 function Periode({ du, au, changer }: { du: string; au: string; changer: (cle: "du" | "au", v: string) => void }) {
   const champ = { border: `1px solid ${C.filet}`, borderRadius: 999, padding: "8px 12px", fontFamily: SANS, fontSize: 13, color: C.marine, background: "#fff" } as const;
@@ -343,13 +356,10 @@ function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], date
       (r.delaiRecoMedian ? `, dans un délai médian de ${r.delaiRecoMedian} jours` : "") +
       ".",
     delais: delaiFiable
-      ? [
-          [`${Math.round(r.delais.mediane as number)} h`, "délai médian entre la demande et l'avis"],
-          [`${pct(r.delais.sous24h, r.delais.mesures)} %`, "des avis rendus en moins de 24 h"],
-          [`${pct(r.delais.sous48h, r.delais.mesures)} %`, "des avis rendus en moins de 48 h"],
-        ]
+      ? { p96: pct(r.delais.sous96h, r.delais.mesures), medianeH: Math.round(r.delais.mediane as number) }
       : null,
-    journees: portee.uneJournee ? null : tableauJournees(lignes).map((l) => ({ date: l.date, lieu: l.lieu, avis: nb(l.avis), suivi: l.suivi, niveau: l.niveau })),
+    journees: portee.uneJournee ? null : tableauJournees(lignes).map((l) => ({ date: l.date, lieu: l.lieu, avis: nb(l.avis), suivi: l.suivi, suiviP: l.suiviP, niveau: l.niveau })),
+    moyenneSuivi: reference.renseignes ? reference.pOrientation : null,
     note: `Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Moyenne AvisDoc : l'ensemble des avis rendus lors des journées de dépistage (${nb(reference.renseignes)} avis). Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_RAPPORT} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
     moisEdition: capitaliser(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })),
   };
@@ -388,6 +398,8 @@ interface LigneTableau {
   avis: number;
   /** Patients nécessitant un suivi, « n · x % » ; « — » sur 20 dossiers ou moins (AIPD). */
   suivi: string;
+  /** Part des avis orientant vers un dermatologue (%), null si masquée. */
+  suiviP: number | null;
   /** 1 : créneau d'une journée regroupée, affiché sous sa journée principale. */
   niveau: 0 | 1;
 }
@@ -396,9 +408,9 @@ interface LigneTableau {
  * Patients nécessitant un suivi : avis qui conseillent une consultation ou une exérèse, sur les avis
  * dont la recommandation est renseignée. Rien sur 20 dossiers ou moins : règle de l'AIPD.
  */
-function suiviDe(avis: Expertise[]): string {
+function suiviDe(avis: Expertise[]): { suivi: string; suiviP: number | null } {
   const uniques = [...new Map(avis.map((e) => [e.id, e])).values()];
-  if (!rapportPossible(uniques.length)) return "—";
+  if (!rapportPossible(uniques.length)) return { suivi: "—", suiviP: null };
   let n = 0;
   let renseignes = 0;
   for (const e of uniques) {
@@ -407,7 +419,7 @@ function suiviDe(avis: Expertise[]): string {
     renseignes++;
     if (i !== "non-indispensable") n++;
   }
-  return renseignes ? `${nb(n)} · ${pct(n, renseignes)} %` : "—";
+  return renseignes ? { suivi: `${nb(n)} · ${pct(n, renseignes)} %`, suiviP: (n / renseignes) * 100 } : { suivi: "—", suiviP: null };
 }
 
 const compterAvis = (ls: Ligne[]) => new Set(ls.flatMap((l) => l.avis.map((e) => e.id))).size;
@@ -416,7 +428,7 @@ function tableauJournees(lignes: Ligne[]): LigneTableau[] {
   const parJ = new Map(lignes.map((l) => [l.j, l]));
   return blocsJournees(lignes.map((l) => l.j)).flatMap((b) => {
     const ls = b.journees.map((j) => parJ.get(j) as Ligne);
-    if (ls.length === 1) return [{ cle: cleJournee(ls[0].j), date: jourCourt(ls[0].j.date), lieu: ls[0].j.lieu, avis: ls[0].avis.length, suivi: suiviDe(ls[0].avis), niveau: 0 as const }];
+    if (ls.length === 1) return [{ cle: cleJournee(ls[0].j), date: jourCourt(ls[0].j.date), lieu: ls[0].j.lieu, avis: ls[0].avis.length, ...suiviDe(ls[0].avis), niveau: 0 as const }];
     const debut = ls[0].j.date;
     const fin = ls[ls.length - 1].j.date;
     const lieux = [...new Set(ls.map((l) => l.j.lieu))];
@@ -425,10 +437,10 @@ function tableauJournees(lignes: Ligne[]): LigneTableau[] {
       date: datesRegroupement([debut, fin]),
       lieu: `${lieux[0]}${lieux.length > 1 ? ` (+${lieux.length - 1})` : ""} · ${ls.length} créneaux`,
       avis: compterAvis(ls),
-      suivi: suiviDe(ls.flatMap((l) => l.avis)),
+      ...suiviDe(ls.flatMap((l) => l.avis)),
       niveau: 0,
     };
-    return [principale, ...ls.map((l, i) => ({ cle: `${b.groupe}#${i}`, date: jourCourt(l.j.date), lieu: l.j.lieu, avis: l.avis.length, suivi: suiviDe(l.avis), niveau: 1 as const }))];
+    return [principale, ...ls.map((l, i) => ({ cle: `${b.groupe}#${i}`, date: jourCourt(l.j.date), lieu: l.j.lieu, avis: l.avis.length, ...suiviDe(l.avis), niveau: 1 as const }))];
   });
 }
 
@@ -578,35 +590,26 @@ function Page({ portee, lignes, avis, dateExport, reference }: { portee: Portee;
       </p>
 
       {/* Délais */}
-      {delaiFiable && (
-        <>
-          <Section numero="02" titre="La rapidité des avis" />
-          <div className="rapport-bloc" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-            {(
-              [
-                [`${Math.round(r.delais.mediane as number)} h`, "délai médian entre la demande et l'avis"],
-                [`${pct(r.delais.sous24h, r.delais.mesures)} %`, "des avis rendus en moins de 24 h"],
-                [`${pct(r.delais.sous48h, r.delais.mesures)} %`, "des avis rendus en moins de 48 h"],
-              ] as const
-            ).map(([v, l]) => (
-              <div key={l} style={{ background: C.cyanClair, borderRadius: 12, padding: "10px 12px" }}>
-                <div style={{ fontFamily: SERIF, fontSize: 24, fontWeight: 600, color: C.marine }}>{v}</div>
-                <div style={{ fontSize: 10.5, color: C.ardoise }}>{l}</div>
-              </div>
-            ))}
+      {delaiFiable && (() => {
+        const [fort, detail] = phrasesDelais({ p96: pct(r.delais.sous96h, r.delais.mesures), medianeH: Math.round(r.delais.mediane as number) });
+        return (
+          <div className="rapport-bloc" style={{ marginTop: 10, background: C.cyanClair, borderRadius: 10, padding: "6px 12px", fontSize: 11.5 }}>
+            <strong style={{ color: C.marine }}>{fort}</strong>
+            <span style={{ color: C.ardoise }}> · {detail}</span>
           </div>
-        </>
-      )}
+        );
+      })()}
 
       {/* Détail par journée */}
       {!portee.uneJournee && (
         <>
-          <Section numero={delaiFiable ? "03" : "02"} titre="Les journées" />
+          <Section numero="02" titre="Les journées" />
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
             <thead>
               <tr style={{ background: C.marine, color: "#fff" }}>
                 <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Date</th>
                 <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Lieu</th>
+                <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>vs moyenne AvisDoc</th>
                 <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Suivi nécessaire</th>
                 <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Avis rendus</th>
               </tr>
@@ -624,12 +627,21 @@ function Page({ portee, lignes, avis, dateExport, reference }: { portee: Portee;
                 >
                   <td style={{ padding: l.niveau ? "3px 10px 3px 24px" : "5px 10px" }}>{l.niveau ? `└ ${l.date}` : l.date}</td>
                   <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px" }}>{l.lieu}</td>
+                  <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px", width: 120 }}>
+                    {l.suiviP !== null && reference.renseignes > 0 && <BarreMoyenne p={l.suiviP} reference={reference.pOrientation} fin={!!l.niveau} />}
+                  </td>
                   <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px", textAlign: "right", whiteSpace: "nowrap" }}>{l.suivi}</td>
                   <td style={{ padding: l.niveau ? "3px 10px" : "5px 10px", textAlign: "right", fontWeight: l.niveau ? 400 : 600 }}>{nb(l.avis)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {reference.renseignes > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 9.5, color: C.ardoise }}>
+              <span style={{ display: "inline-block", width: 2, height: 10, background: C.marine }} />
+              Moyenne AvisDoc : {Math.round(reference.pOrientation)} % des avis orientent vers un dermatologue
+            </div>
+          )}
         </>
       )}
 

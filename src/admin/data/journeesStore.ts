@@ -11,7 +11,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { ajouterHistorique, lireExtraction, type Extraction, type FichierS3, type JourneeDepistage, type LigneHistorique } from "../lib/journees";
 import { reglesDe, typologieDuClient, type Affectation, type Regles, type Typologie } from "../lib/typologies";
 import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
-import { indexerHistorique, lireExpertises, parJournee, type Expertise } from "../lib/expertises";
+import { indexerHistorique, lireExpertises, marquerHistorique, parJournee, type Expertise } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
 
 export interface EtatJournees {
@@ -47,7 +47,8 @@ function changer(p: Partial<EtatJournees>) {
     etat.extraction = ex ? { ...ex, journees: ajouterHistorique(ex.journees, etat.historique) } : null;
     // Les expertises des journées historiques suivent les journées affichées.
     if (etatExp.expertises.length) {
-      etatExp = { ...etatExp, index: indexer(etatExp.expertises) };
+      const expertises = marquerHistorique(etatExp.expertises, etat.extraction?.journees ?? []);
+      etatExp = { ...etatExp, expertises, index: indexer(expertises) };
       abonnesExp.forEach((f) => f());
     }
   }
@@ -163,7 +164,9 @@ function indexer(expertises: Expertise[]): Map<string, Expertise[]> {
 }
 
 function appliquer(source: Source) {
-  const { expertises, colonnesManquantes } = lireExpertises(source.texte);
+  const lues = lireExpertises(source.texte);
+  const expertises = marquerHistorique(lues.expertises, etat.extraction?.journees ?? []);
+  const { colonnesManquantes } = lues;
   changerExp({ source, expertises, colonnesManquantes, index: indexer(expertises), info: null });
 }
 

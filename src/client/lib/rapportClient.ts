@@ -52,11 +52,7 @@ export function contenuRapportClient(client: string, b: BilanPeriode, moyenne: M
       (r.exerese ? `, dont ${nb(r.exerese)} avec une exérèse jugée indispensable` : "") +
       ".",
     delais: b.delais
-      ? [
-          [`${Math.round(b.delais.medianeH)} h`, "délai médian entre la demande et l'avis"],
-          [`${pct(b.delais.sous24h, b.delais.mesures)} %`, "des avis rendus en moins de 24 h"],
-          [`${pct(b.delais.sous48h, b.delais.mesures)} %`, "des avis rendus en moins de 48 h"],
-        ]
+      ? { p96: pct(b.delais.sous96h, b.delais.mesures), medianeH: Math.round(b.delais.medianeH) }
       : null,
     journees: b.journees.map((j) => ({ date: jourCourt(j.date), lieu: j.lieu, avis: nb(j.avis) })),
     note:

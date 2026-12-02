@@ -23,10 +23,17 @@ vi.mock("../lib/journees", () => ({
 import { Journees } from "./Journees";
 
 describe("Journées (espace client)", () => {
-  it("liste les journées à venir et le tableau des résultats, avec la moyenne AvisDoc et le masquage AIPD", async () => {
-    render(<MemoryRouter><Journees clientNom="ACME" /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText(/1 à venir · 2 passées/)).toBeTruthy());
+  it("Journées à venir : liste et fiches logistiques à remplir", async () => {
+    render(<MemoryRouter><Journees clientNom="ACME" vue="avenir" /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText(/1 journée à venir · 1 fiche logistique à remplir/)).toBeTruthy());
     expect(screen.getByRole("button", { name: /Remplir la fiche logistique/ })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Consultations conseillées" })).toBeNull();
+  });
+
+  it("Statistiques : tableau des résultats, moyenne AvisDoc et masquage AIPD", async () => {
+    render(<MemoryRouter><Journees clientNom="ACME" vue="stats" /></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText(/2 journées passées/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /Remplir la fiche logistique/ })).toBeNull();
     expect(screen.getByRole("columnheader", { name: "Consultations conseillées" })).toBeTruthy();
     expect(screen.getByText(/Moyenne AvisDoc/)).toBeTruthy();
     // Journée de 24 avis : 6 orientés = 25 %, comme la moyenne AvisDoc.

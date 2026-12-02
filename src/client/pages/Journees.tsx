@@ -1,5 +1,6 @@
-// Espace client › Journées : le calendrier des journées de dépistage, les journées à venir
-// (avec leur fiche logistique à remplir) et les journées passées (avec leurs chiffres).
+// Espace client, deux onglets sur les mêmes données :
+//   « Journées à venir » (vue avenir) : calendrier et journées à venir, avec leur fiche logistique ;
+//   « Statistiques » (vue stats) : résultats des journées passées et rapport PDF d'une période.
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
@@ -39,7 +40,7 @@ function grille(mois: string): string[] {
 
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
 
-export function Journees({ clientNom }: { clientNom: string }) {
+export function Journees({ clientNom, vue }: { clientNom: string; vue: "avenir" | "stats" }) {
   const [donnees, setDonnees] = useState<ListeJournees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
@@ -120,11 +121,13 @@ export function Journees({ clientNom }: { clientNom: string }) {
   return (
     <div>
       <PageHeader
-        title="Journées de dépistage"
+        title={vue === "avenir" ? "Journées à venir" : "Statistiques des journées"}
         subtitle={
-          donnees
-            ? `${aVenir.length} à venir · ${passees.length} passée${passees.length > 1 ? "s" : ""}${nbFichesAFaire ? ` · ${nbFichesAFaire} fiche${nbFichesAFaire > 1 ? "s" : ""} logistique${nbFichesAFaire > 1 ? "s" : ""} à remplir` : ""}`
-            : "Chargement…"
+          !donnees
+            ? "Chargement…"
+            : vue === "avenir"
+              ? `${aVenir.length} journée${aVenir.length > 1 ? "s" : ""} à venir${nbFichesAFaire ? ` · ${nbFichesAFaire} fiche${nbFichesAFaire > 1 ? "s" : ""} logistique${nbFichesAFaire > 1 ? "s" : ""} à remplir` : " · fiches logistiques à jour"}`
+              : `${passees.length} journée${passees.length > 1 ? "s" : ""} passée${passees.length > 1 ? "s" : ""}${du || au ? " sur la période" : ""} · comparées à la moyenne AvisDoc`
         }
       />
 
@@ -138,7 +141,7 @@ export function Journees({ clientNom }: { clientNom: string }) {
         </Card>
       )}
 
-      {journees.length > 0 && (
+      {journees.length > 0 && vue === "avenir" && (
         <div className="flex flex-wrap items-start gap-5">
           {/* Calendrier */}
           <Card className="min-w-0 flex-[1_1_340px] p-5">
@@ -241,6 +244,12 @@ export function Journees({ clientNom }: { clientNom: string }) {
               </ul>
             </Card>
 
+          </div>
+        </div>
+      )}
+
+      {journees.length > 0 && vue === "stats" && (
+        <div className="flex flex-col gap-5">
             {/* Passées : résultats en tableau, moyenne AvisDoc en référence */}
             <Card className="p-5">
               <div className="flex flex-wrap items-end gap-3">
@@ -271,7 +280,6 @@ export function Journees({ clientNom }: { clientNom: string }) {
                 <TableauResultats journees={passees} moyenne={moyenne} />
               )}
             </Card>
-          </div>
         </div>
       )}
 
@@ -366,7 +374,10 @@ function TableauResultats({ journees, moyenne }: { journees: JourneeClient[]; mo
             return (
               <tr key={j.cle} className="border-b border-border">
                 <td className={cn(td, "whitespace-nowrap font-semibold text-avisdoc-ink")}>{capitale(new Date(`${j.date}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }))}</td>
-                <td className={cn(td, "text-muted-foreground")}>{j.lieu}</td>
+                <td className={cn(td, "text-muted-foreground")}>
+                  {j.lieu}
+                  {j.historique && <span className="ml-1.5 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold">avant la plateforme</span>}
+                </td>
                 <td className={cn(td, "text-right font-semibold text-avisdoc-ink")}>{s.avis}</td>
                 <td className={cn(td, "text-right")}><Cellule n={r?.consultation ?? 0} total={ren} masque={!r || !ren} /></td>
                 <td className={cn(td, "text-right")}><Cellule n={r?.exerese ?? 0} total={ren} masque={!r || !ren} /></td>
