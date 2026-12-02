@@ -146,7 +146,7 @@ export const reqRepo = {
       sb.from("req_journees").select("*").eq("inscription_id", id).order("date", { ascending: false }),
       sb.from("req_quiz_tentatives").select("id, at, score, total, reussi").eq("inscription_id", id)
         .order("at", { ascending: false }),
-      // Journées avant la plateforme (migration 0103) : vides tant qu'elle n'est pas appliquée.
+      // Journées avant la plateforme (migration 0104) : vides tant qu'elle n'est pas appliquée.
       sb.from("journees_historique").select("id, date, client, lieu, code_postal, requis, patients_vus, places, patients_incertain")
         .eq("inscription_id", id).order("date", { ascending: false }),
     ]);

@@ -196,7 +196,7 @@ function demoExpertises(): string {
 }
 
 /**
- * Journées historiques (avant la plateforme), table journees_historique (migration 0103).
+ * Journées historiques (avant la plateforme), table journees_historique (migration 0104).
  * Table absente, mode démo ou erreur : aucune — l'extraction S3 s'affiche seule.
  */
 export async function listerHistorique(): Promise<LigneHistorique[]> {
