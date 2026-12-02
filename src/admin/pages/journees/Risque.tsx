@@ -1,22 +1,24 @@
 // Statistiques › Zones à risque — taux de détection normalisé par département (étape 1 de
-// docs/heatmap-risque.md). Les avis rendus en journée sont rattachés au lieu de leur journée
+// docs/heatmap-risque.md), secteur du public (étape 2), puis extrapolation à toutes les communes
+// d'après leur profil INSEE et carte par commune (étapes 3 et 4). Les avis rendus en journée sont rattachés au lieu de leur journée
 // (localisé par l'API Adresse, cache partagé avec la carte) ; un modèle retire l'effet du
 // dermatologue et de la saison ; chaque département reçoit un ratio observé / attendu lissé.
 // Les avis hors journée n'ont pas de lieu : ils ne comptent pas ici.
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
 import { registreClients, registreEnCache, type RegistreClient } from "../../data/typologiesRepo";
 import { estClientDirect, secteurDuClient, SECTEURS, type Secteur } from "../../lib/secteurs";
-import { fetchMapsKey, loadGoogleMaps } from "../../lib/googleMaps";
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles } from "../../lib/expertises";
 import { affichageStats } from "../../lib/masquage";
 import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
+import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
+import { chargerFrance, toutesLesCommunes } from "../../data/communesRepo";
+import { tousLesLieux } from "../../data/rppsDermatosRepo";
+import CarteCommunes from "./CarteCommunes";
 import { cn } from "@/lib/utils";
 import NomPro from "../../components/NomPro";
 import { boutonCls, CadreJournees, nombre, pct } from "./commun";
@@ -79,6 +81,42 @@ function Contenu() {
       })
       .catch(() => setCalcul("erreur"));
   };
+
+  // Profil des communes (INSEE) et dermatologues (RPPS) : lus une fois par session.
+  const [communes, setCommunes] = useState<Commune[] | null>(null);
+  const [erreurCommunes, setErreurCommunes] = useState("");
+  const [dermatos, setDermatos] = useState<{ lat: number; lng: number }[]>([]);
+  const [chargement, setChargement] = useState<{ fait: number; total: number; nom: string } | null>(null);
+  const lireCommunes = (forcer = false) =>
+    toutesLesCommunes(forcer)
+      .then((c) => {
+        setCommunes(c);
+        setErreurCommunes("");
+      })
+      .catch((e) => setErreurCommunes((e as Error).message));
+  useEffect(() => {
+    lireCommunes();
+    tousLesLieux()
+      .then((l) => setDermatos(l.filter((d) => d.lat !== null && d.lng !== null) as { lat: number; lng: number }[]))
+      .catch(() => setDermatos([]));
+  }, []);
+  /** Calcul global : charge les communes des départements (manquants, ou tous), puis relit. */
+  const chargerCommunes = async (tous: boolean) => {
+    setChargement({ fait: 0, total: 1, nom: "" });
+    try {
+      const erreurs = await chargerFrance((fait, total, nom) => setChargement({ fait, total, nom }), !tous);
+      if (erreurs.length) setErreurCommunes(`Départements non chargés : ${erreurs.join(", ")} (relancez « Recalculer »).`);
+      await lireCommunes(true);
+    } catch (e) {
+      setErreurCommunes((e as Error).message);
+    } finally {
+      setChargement(null);
+    }
+  };
+  const toutRecalculer = () => {
+    recalculer(true);
+    void chargerCommunes(false);
+  };
   useEffect(() => {
     if (!registre) recalculer(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,7 +157,7 @@ function Contenu() {
   const donnees = useMemo(() => {
     const vus = new Set<string>();
     const avis: AvisZone[] = [];
-    const positions = new Map<string, { lat: number; lng: number }[]>();
+    const lieux: { lat: number; lng: number; dep?: string }[] = [];
     let horsZone = 0;
     let nonRenseignes = 0;
     for (const j of journees as JourneeDepistage[]) {
@@ -145,13 +183,29 @@ function Contenu() {
           secteur: secteurDe(j.client).secteur,
           positif: indicateur === "exerese" ? issue === "exerese" : issue !== "non-indispensable",
         });
-        positions.set(c.dep, [...(positions.get(c.dep) ?? []), { lat: c.lat, lng: c.lng }]);
+        lieux.push(c);
       }
     }
-    return { avis, positions, horsZone, nonRenseignes };
+    return { avis, lieux, horsZone, nonRenseignes };
   }, [journees, coords, index, indicateur, secteurDe]);
 
   const analyse = useMemo(() => (donnees.avis.length ? analyserZones(donnees.avis) : null), [donnees.avis]);
+
+  // Étapes 3 et 4 : avis rattachés à leur commune, puis extrapolation à toutes les communes.
+  const indexCommunes = useMemo(() => (communes?.length ? indexerCommunes(communes) : null), [communes]);
+  const distances = useMemo(() => (communes?.length ? distancesDermato(communes, dermatos) : new Map<string, number>()), [communes, dermatos]);
+  const extrapolation = useMemo(() => {
+    if (!communes?.length || !indexCommunes || !donnees.avis.length) return null;
+    const avisCommunes: AvisZone[] = [];
+    donnees.avis.forEach((a, i) => {
+      const l = donnees.lieux[i];
+      const code = indexCommunes.localiser(l.lat, l.lng, l.dep);
+      if (code) avisCommunes.push({ ...a, zone: code });
+    });
+    if (!avisCommunes.length) return null;
+    const zones = analyserZones(avisCommunes).zones;
+    return extrapoler(communes, new Map(zones.map((z) => [z.zone, { avis: z.avis, observes: z.observes, attendus: z.attendus }])), distances);
+  }, [communes, indexCommunes, distances, donnees]);
   const visibles = affichageStats().resultatsDermato;
 
   if (statut !== "pret") {
@@ -180,9 +234,9 @@ function Contenu() {
             {p.label}
           </Bouton>
         ))}
-        <button type="button" onClick={() => recalculer(true)} disabled={calcul === "en-cours"} className={cn(boutonCls, "ml-auto")}
-          title="Relit le secteur des clients dans l'annuaire des entreprises (SIREN Qonto) et relance le calcul">
-          {calcul === "en-cours" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Recalculer
+        <button type="button" onClick={toutRecalculer} disabled={calcul === "en-cours" || !!chargement} className={cn(boutonCls, "ml-auto")}
+          title="Calcul global : relit le secteur des clients (annuaire des entreprises), charge le profil INSEE des communes qui manquent, puis relance le modèle">
+          {calcul === "en-cours" || chargement ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Recalculer
         </button>
         {enCours > 0 && (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
@@ -211,7 +265,14 @@ function Contenu() {
 
       {analyse ? (
         <>
-          <CarteZones zones={analyse.zones} positions={donnees.positions} />
+          <CarteRisque
+            communes={communes}
+            extrapolation={extrapolation}
+            lieux={donnees.lieux}
+            chargement={chargement}
+            erreur={erreurCommunes}
+            charger={chargerCommunes}
+          />
           <TableZones zones={analyse.zones} />
           <TableSecteurs effets={analyse.modele.secteurs} avis={donnees.avis} />
           <TableRequis effets={analyse.modele.requis} avis={donnees.avis} />
@@ -240,79 +301,236 @@ function Bouton({ actif, onClick, titre, children }: { actif: boolean; onClick: 
   );
 }
 
-/** Un cercle par département, au centre de ses lieux : taille = nombre d'avis, couleur = ratio lissé. */
-function CarteZones({ zones, positions }: { zones: ResultatZone[]; positions: Map<string, { lat: number; lng: number }[]> }) {
-  const divRef = useRef<HTMLDivElement>(null);
-  const carteRef = useRef<any>(null);
-  const formesRef = useRef<any[]>([]);
-  const infoRef = useRef<any>(null);
-  const [etat, setEtat] = useState<"chargement" | "prete" | "sans-cle" | "erreur">("chargement");
+type Mode = "charge" | "risque";
 
-  useEffect(() => {
-    let annule = false;
-    fetchMapsKey()
-      .then((cle) => loadGoogleMaps(cle))
-      .then((google) => {
-        if (annule || !divRef.current) return;
-        carteRef.current = new google.maps.Map(divRef.current, { center: { lat: 46.6, lng: 2.45 }, zoom: 6, mapTypeControl: false, streetViewControl: false });
-        infoRef.current = new google.maps.InfoWindow();
-        setEtat("prete");
-      })
-      .catch((e) => !annule && setEtat(e?.message === "missing-key" ? "sans-cle" : "erreur"));
-    return () => {
-      annule = true;
-    };
-  }, []);
+/** Charge : 9 classes de même effectif, du plus clair au plus foncé. */
+const PALETTE_CHARGE = ["#fff3d4", "#fde0a5", "#fdc276", "#fb9d50", "#f4743a", "#e44d2c", "#c62f22", "#9c1a17", "#6d0f10"];
+/** Risque : ratio arrondi au cinquième de puissance de 2 (11 classes de ×0,5 à ×2). */
+const classeRisque = (r: number) => couleurRatio(2 ** (Math.round(Math.max(-1, Math.min(1, Math.log2(r))) * 5) / 5));
 
-  useEffect(() => {
-    if (etat !== "prete") return;
-    const google = (window as any).google;
-    formesRef.current.forEach((f) => f.setMap(null));
-    formesRef.current = [];
-    const max = Math.max(1, ...zones.map((z) => z.avis));
-    for (const z of zones) {
-      const pts = positions.get(z.zone);
-      if (!pts?.length) continue;
-      const centre = { lat: pts.reduce((s, p) => s + p.lat, 0) / pts.length, lng: pts.reduce((s, p) => s + p.lng, 0) / pts.length };
-      const visible = resultatsVisibles(z.avis);
-      const cercle = new google.maps.Circle({
-        map: carteRef.current,
-        center: centre,
-        radius: 8000 + 32000 * Math.sqrt(z.avis / max),
-        fillColor: visible ? couleurRatio(z.lisse) : "#b8b8b8",
-        fillOpacity: 0.75,
-        strokeColor: z.signal === "haut" ? "#8a1c0c" : z.signal === "bas" ? "#0a4f86" : "#ffffff",
-        strokeWeight: z.signal ? 3 : 1.5,
-      });
-      cercle.addListener("click", () => {
-        const nom = DEPARTEMENTS[z.zone] ?? z.zone;
-        infoRef.current.setContent(
-          `<div style="font:13px system-ui"><strong>${nom} (${z.zone})</strong><br>${z.avis} avis · ` +
-            (visible ? `ratio lissé ${fmt(z.lisse)} [${fmt(z.bas)} – ${fmt(z.haut)}]` : MOTIF_MASQUE) +
-            `</div>`,
-        );
-        infoRef.current.setPosition(centre);
-        infoRef.current.open(carteRef.current);
-      });
-      formesRef.current.push(cercle);
-    }
-  }, [etat, zones, positions]);
+const km = (d: number | null) => (d === null ? "—" : `${d.toLocaleString("fr-FR", { maximumFractionDigits: d < 10 ? 1 : 0 })} km`);
 
-  return (
-    <Card className="mb-6 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
-        <SectionLabel>Carte · ratio lissé par département</SectionLabel>
+/**
+ * Carte par commune : charge (choix des journées) ou risque extrapolé. Sans profil des communes, propose
+ * le calcul global (chargement INSEE par département).
+ */
+function CarteRisque({
+  communes,
+  extrapolation,
+  lieux,
+  chargement,
+  erreur,
+  charger,
+}: {
+  communes: Commune[] | null;
+  extrapolation: Extrapolation | null;
+  lieux: { lat: number; lng: number }[];
+  chargement: { fait: number; total: number; nom: string } | null;
+  erreur: string;
+  charger: (tous: boolean) => void;
+}) {
+  const [mode, setMode] = useState<Mode>("charge");
+  const p = extrapolation?.predictions;
+
+  // Seuils des classes de charge (communes de métropole).
+  const seuils = useMemo(() => {
+    if (!p) return [];
+    const v = [...p.values()].map((x) => x.charge).filter((x) => x > 0).sort((a, b) => a - b);
+    return PALETTE_CHARGE.slice(1).map((_, k) => v[Math.floor(((k + 1) * v.length) / PALETTE_CHARGE.length)] ?? Infinity);
+  }, [p]);
+  const classeCharge = (x: number) => seuils.findIndex((s) => x < s) === -1 ? PALETTE_CHARGE.length - 1 : seuils.findIndex((s) => x < s);
+
+  const couleur = useMemo(
+    () => (c: Commune) => {
+      const x = p?.get(c.code);
+      if (!x) return null;
+      if (mode === "risque") return classeRisque(x.risque);
+      return x.charge > 0 ? PALETTE_CHARGE[classeCharge(x.charge)] : null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [p, mode, seuils],
+  );
+  const infobulle = (c: Commune) => {
+    const x = p?.get(c.code);
+    if (!x) return ["Pas de données"];
+    const lignes = [
+      `${nombre(Math.round(c.pop15 ?? c.population ?? 0))} habitants de 15 ans ou plus`,
+      `Risque ×${fmt(x.risque)} · charge ${classeCharge(x.charge) + 1}/${PALETTE_CHARGE.length}`,
+      `Premier dermatologue : ${km(x.distanceKm)} à vol d'oiseau`,
+    ];
+    if (x.observe) lignes.push(resultatsVisibles(x.observe.avis) ? `Dépistée par AvisDoc : ${nombre(x.observe.avis)} avis` : "Dépistée par AvisDoc (effectif masqué)");
+    return lignes;
+  };
+
+  const prioritaires = useMemo(() => {
+    if (!p || !communes) return [];
+    return communes
+      .filter((c) => c.dep.length === 2)
+      .map((c) => ({ c, x: p.get(c.code)! }))
+      .filter((l) => l.x)
+      .sort((a, b) => b.x.charge - a.x.charge)
+      .slice(0, 15);
+  }, [p, communes]);
+
+  const enTete = (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
+      <div className="flex items-center gap-2">
+        <SectionLabel>Carte par commune</SectionLabel>
+        {extrapolation && (
+          <>
+            <Bouton actif={mode === "charge"} onClick={() => setMode("charge")} titre="15 ans ou plus × risque × éloignement du dermatologue : où une journée sert le plus">
+              Charge (choix des journées)
+            </Bouton>
+            <Bouton actif={mode === "risque"} onClick={() => setMode("risque")} titre="Risque relatif par personne dépistée, à dermatologue et saison égaux">
+              Risque
+            </Bouton>
+          </>
+        )}
+      </div>
+      {extrapolation && (
         <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-          ×0,5
-          <span className="h-2.5 w-28 rounded-full" style={{ background: `linear-gradient(to right, ${couleurRatio(0.5)}, ${couleurRatio(1)}, ${couleurRatio(2)})` }} />
-          ×2 · contour épais : écart significatif
+          {mode === "risque" ? (
+            <>
+              ×0,5
+              <span className="h-2.5 w-28 rounded-full" style={{ background: `linear-gradient(to right, ${couleurRatio(0.5)}, ${couleurRatio(1)}, ${couleurRatio(2)})` }} />
+              ×2
+            </>
+          ) : (
+            <>
+              faible
+              <span className="flex h-2.5 w-28 overflow-hidden rounded-full">
+                {PALETTE_CHARGE.map((c) => (
+                  <span key={c} className="h-full flex-1" style={{ background: c }} />
+                ))}
+              </span>
+              forte
+            </>
+          )}
+          · point : lieu de journée
         </span>
-      </div>
-      <div ref={divRef} className="h-[480px] w-full bg-muted">
-        {etat === "sans-cle" && <p className="p-5 text-sm text-muted-foreground">Clé Google Maps absente.</p>}
-        {etat === "erreur" && <p className="p-5 text-sm text-muted-foreground">La carte n'a pas pu se charger.</p>}
-      </div>
-    </Card>
+      )}
+    </div>
+  );
+
+  if (chargement || !communes?.length) {
+    return (
+      <Card className="mb-6 overflow-hidden">
+        {enTete}
+        <div className="p-5 text-[13px] text-muted-foreground">
+          {chargement ? (
+            <div className="flex items-center gap-2">
+              <Loader2 className="size-4 animate-spin" />
+              Profil INSEE des communes : {chargement.nom || "lecture"} ({chargement.fait}/{chargement.total})… L'API de l'INSEE est limitée à 30 appels
+              par minute : comptez une quinzaine de minutes pour la France entière, à faire une fois. Gardez la page ouverte.
+            </div>
+          ) : (
+            <>
+              <p>
+                {erreur || (communes ? "Le profil des communes n'est pas encore chargé." : "Lecture du profil des communes…")} La carte par commune a besoin du
+                recensement (INSEE), des revenus (Filosofi) et des contours des communes : un calcul global, une fois (une quinzaine de minutes).
+              </p>
+              {communes && (
+                <button type="button" onClick={() => charger(false)} className={cn(boutonCls, "mt-3")}>
+                  <RefreshCw className="size-4" /> Charger les communes
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  const v = extrapolation?.validation;
+  return (
+    <>
+      <Card className="mb-6 overflow-hidden">
+        {enTete}
+        {extrapolation ? (
+          <CarteCommunes communes={communes} couleur={couleur} infobulle={infobulle} points={lieux} />
+        ) : (
+          <p className="p-5 text-sm text-muted-foreground">Aucun avis rattaché à une commune sur cette période.</p>
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
+          {v && (
+            <span>
+              Modèle appris sur {nombre(v.communes)} commune{v.communes > 1 ? "s" : ""} dépistée{v.communes > 1 ? "s" : ""} ({v.departements} département
+              {v.departements > 1 ? "s" : ""}).{" "}
+              {v.devianceExpliquee === null ? (
+                "Trop peu de départements pour le valider : la carte reste proche de la moyenne."
+              ) : (
+                <>
+                  Validation croisée par département : il explique{" "}
+                  <strong className={cn("text-avisdoc-ink", v.devianceExpliquee < 0.05 && "text-avisdoc-coral")}>{Math.max(0, Math.round(v.devianceExpliquee * 100))} %</strong> des
+                  écarts entre communes{v.devianceExpliquee < 0.05 && " — peu fiable : lire surtout l'accès au dermatologue et la population"}.
+                </>
+              )}
+            </span>
+          )}
+          {erreur && <span className="text-avisdoc-coral">{erreur}</span>}
+          <button type="button" onClick={() => charger(true)} className="ml-auto underline-offset-2 hover:underline" title="Relit le profil INSEE de toutes les communes (une quinzaine de minutes)">
+            Recharger toutes les communes
+          </button>
+        </div>
+      </Card>
+
+      {extrapolation && (
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <Card className="overflow-x-auto">
+            <div className="border-b border-border px-5 py-3">
+              <SectionLabel>Communes prioritaires · charge la plus forte</SectionLabel>
+            </div>
+            <table className="w-full min-w-[520px] text-left text-[13px]">
+              <thead>
+                <tr className="text-[11.5px] text-muted-foreground">
+                  <th className="px-5 py-2.5 font-semibold">Commune</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">15 ans +</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Risque</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Dermatologue</th>
+                  <th className="px-5 py-2.5 font-semibold">AvisDoc</th>
+                </tr>
+              </thead>
+              <tbody>
+                {prioritaires.map(({ c, x }) => (
+                  <tr key={c.code} className="border-t border-border">
+                    <td className="px-5 py-2 font-semibold text-avisdoc-ink">
+                      {c.nom} <span className="font-normal text-muted-foreground">({c.dep})</span>
+                    </td>
+                    <td className="px-3 py-2 text-right">{nombre(Math.round(c.pop15 ?? 0))}</td>
+                    <td className="px-3 py-2 text-right">×{fmt(x.risque)}</td>
+                    <td className="px-3 py-2 text-right">{km(x.distanceKm)}</td>
+                    <td className="px-5 py-2 text-muted-foreground">{x.observe ? "déjà dépistée" : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+          <Card className="overflow-x-auto">
+            <div className="border-b border-border px-5 py-3">
+              <SectionLabel>Ce qui fait varier le risque</SectionLabel>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">
+                Rapport de risque quand la caractéristique augmente d'un écart-type (×1,00 : sans effet). Profil de la commune du lieu de journée : une
+                approximation tant que le domicile des patients n'est pas connu.
+              </p>
+            </div>
+            <table className="w-full min-w-[380px] text-left text-[13px]">
+              <tbody>
+                {[...extrapolation.effets].sort((a, b) => Math.abs(Math.log(b.rapport)) - Math.abs(Math.log(a.rapport))).map((e) => (
+                  <tr key={e.cle} className="border-t border-border first:border-t-0">
+                    <td className="px-5 py-2 text-avisdoc-ink">{e.label}</td>
+                    <td className="px-5 py-2 text-right font-semibold text-avisdoc-ink">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2.5 rounded-full" style={{ background: couleurRatio(e.rapport) }} />×{fmt(e.rapport)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </div>
+      )}
+    </>
   );
 }
 

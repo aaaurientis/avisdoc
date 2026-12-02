@@ -1,0 +1,107 @@
+// Profil des communes (migration 0108, Edge Function profil-communes) : chargement par département,
+// lecture complète (pages de 1 000) gardée en mémoire pour la session.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { supabaseAdmin as sb } from "./supabaseAdmin";
+import { messageErreurFonction } from "../lib/erreurFonction";
+import { DEPARTEMENTS } from "../../../supabase/functions/_shared/reseau-rpps";
+import { decoderContour } from "../../../supabase/functions/_shared/communes";
+import type { Commune } from "../lib/extrapolation";
+
+const MIGRATION = "Migration 0108 (profil des communes) à exécuter dans le SQL Editor.";
+const manque = (m: string) => /relation|does not exist|schema cache/i.test(m);
+
+/** Départements déjà chargés. */
+export async function departementsCommunes(): Promise<Map<string, { communes: number; avec_rp: number; maj_le: string }>> {
+  const { data, error } = await sb.from("admin_communes_deps").select("departement, communes, avec_rp, maj_le");
+  if (error) {
+    if (manque(error.message)) throw new Error(MIGRATION);
+    return new Map();
+  }
+  return new Map((data ?? []).map((d: any) => [d.departement, d]));
+}
+
+/** Charge (ou recharge) un département. */
+export async function chargerCommunes(code: string): Promise<number> {
+  const { data, error } = await sb.functions.invoke("profil-communes", { body: { action: "departement", code } });
+  if (error) throw new Error(await messageErreurFonction(error));
+  return (data as { communes?: number })?.communes ?? 0;
+}
+
+/**
+ * Le calcul global : charge les départements (tous, ou seulement ceux qui manquent), un par un.
+ * Renvoie les départements en erreur.
+ */
+export async function chargerFrance(suivre: (fait: number, total: number, nom: string) => void, seulementManquants: boolean): Promise<string[]> {
+  const charges = seulementManquants ? await departementsCommunes() : new Map();
+  const codes = Object.keys(DEPARTEMENTS).filter((d) => !charges.has(d));
+  const erreurs: string[] = [];
+  for (const [i, d] of codes.entries()) {
+    suivre(i, codes.length, DEPARTEMENTS[d]);
+    try {
+      await chargerCommunes(d);
+    } catch {
+      erreurs.push(d);
+    }
+  }
+  suivre(codes.length, codes.length, "");
+  if (codes.length) memoire = null;
+  return erreurs;
+}
+
+let memoire: Promise<Commune[]> | null = null;
+
+/** Toutes les communes chargées (en mémoire pour la session ; `forcer` relit la base). */
+export function toutesLesCommunes(forcer = false): Promise<Commune[]> {
+  if (!memoire || forcer) {
+    memoire = lire().catch((e) => {
+      memoire = null;
+      throw e;
+    });
+  }
+  return memoire;
+}
+
+async function lire(): Promise<Commune[]> {
+  const colonnes =
+    "code, nom, departement, lat, lng, population, surface_ha, pop15, agriculteurs, artisans, cadres, intermediaires, employes, ouvriers, retraites, autres_inactifs, revenu_median, contour";
+  const pages = async (de: number) => {
+    const { data, error } = await sb.from("admin_communes_profil").select(colonnes).order("code").range(de, de + 999);
+    if (error) throw new Error(manque(error.message) ? MIGRATION : error.message);
+    return data ?? [];
+  };
+  const out: Commune[] = [];
+  // Pages lues 6 à la fois (environ 35 000 communes).
+  for (let de = 0; de < 60_000; de += 6000) {
+    const lots = await Promise.all([0, 1, 2, 3, 4, 5].map((k) => pages(de + k * 1000)));
+    for (const lot of lots) for (const r of lot as any[]) out.push(versCommune(r));
+    if (lots.some((l) => l.length < 1000)) break;
+  }
+  return out;
+}
+
+const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+
+function versCommune(r: any): Commune {
+  return {
+    code: r.code,
+    nom: r.nom,
+    dep: r.departement,
+    lat: n(r.lat),
+    lng: n(r.lng),
+    population: n(r.population),
+    surfaceHa: n(r.surface_ha),
+    pop15: n(r.pop15),
+    pcs: {
+      agriculteurs: n(r.agriculteurs),
+      artisans: n(r.artisans),
+      cadres: n(r.cadres),
+      intermediaires: n(r.intermediaires),
+      employes: n(r.employes),
+      ouvriers: n(r.ouvriers),
+      retraites: n(r.retraites),
+      autres: n(r.autres_inactifs),
+    },
+    revenu: n(r.revenu_median),
+    anneaux: decoderContour(r.contour),
+  };
+}

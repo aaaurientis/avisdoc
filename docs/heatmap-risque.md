@@ -62,6 +62,24 @@ avec une option pour voir le **risque** seul.
 - Validation : validation croisée par département ; comparaison avec l'incidence du mélanome
   (Santé publique France).
 
+### Mise en œuvre (étapes 3 et 4)
+
+- Maille : **commune** (environ 35 000) plutôt qu'IRIS : nos volumes d'avis ne permettent pas d'estimer plus fin.
+- Données : table `admin_communes_profil` (migration 0108), remplie par l'Edge Function `profil-communes`, un
+  département par appel : communes, centre, population, surface et contour (geo.api.gouv.fr, contour simplifié
+  et encodé) ; catégories sociales des 15 ans ou plus (INSEE Melodi, `DS_RP_POPULATION_COMP`, millésime 2023) ;
+  niveau de vie médian (`DS_FILOSOFI_CC`, 2023, absent pour les petites communes). L'API Melodi est limitée à
+  30 appels par minute : le calcul global prend une quinzaine de minutes, une fois (bouton « Recalculer »).
+- Modèle (`src/admin/lib/extrapolation.ts`) : chaque avis est rattaché à la commune de son lieu de journée ;
+  régression de Poisson pénalisée de log(observés / attendus) sur la part d'agriculteurs, d'artisans,
+  d'ouvriers, de cadres, de retraités, la densité, le niveau de vie, la latitude et la distance au premier
+  dermatologue (RPPS) ; pénalité choisie par validation croisée par département ; prédiction partout ; une
+  commune dépistée combine sa prédiction et ses propres avis (a priori gamma, méthode des moments).
+- Carte (`src/admin/pages/journees/CarteCommunes.tsx`) : canvas, communes colorées, sans fond de carte.
+  **Charge** (par défaut) = 15 ans ou plus × risque × éloignement (×2 à 20 km du premier dermatologue,
+  plafonné à 60 km), en 9 classes de même effectif ; **Risque** = ratio de ×0,5 à ×2.
+- UV : pas encore de donnée ; la latitude sert d'approximation.
+
 ## Limites
 
 - Volumes : quelques milliers d'avis. Estimation à la commune ou au département ; l'IRIS sert
