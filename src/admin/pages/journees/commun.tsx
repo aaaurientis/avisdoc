@@ -9,6 +9,7 @@ import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, etatDe, man
 import { cleJournee } from "../../lib/expertises";
 import { exigences } from "../../lib/typologies";
 import ExpertisesJournee, { useAvisDeLaJournee } from "./ExpertisesJournee";
+import { DermatosProches } from "./DermatosProches";
 import { toast } from "sonner";
 import { FormulaireFiche, VueFiche } from "../../components/FicheLogistique";
 import { chargerGoogle } from "../../lib/googleMaps";
@@ -235,6 +236,7 @@ export function LigneJournee({
           <Info label="Date de facture" valeur={j.dateFacture ? jour(j.dateFacture) : ""} />
           {!fiche && <Info label="Autres informations" valeur={j.autres} />}
           <BlocFicheLogistique j={j} fiche={fiche} />
+          <DermatosProches j={j} adresse={String(fiche?.adresse || j.lieu || "")} />
           <div className="col-span-full mt-2 border-t border-border pt-3">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Expertises de la journée</div>
             <ExpertisesJournee j={j} />
