@@ -90,7 +90,7 @@ export async function chargerCorbeille(monEmail?: string): Promise<Jetee[]> {
 
   const [prospects, affaires, clients, notes] = await Promise.all([
     supabaseAdmin.from("admin_prospects").select("id, name, city, activity, deleted_at, crm").not("deleted_at", "is", null),
-    supabaseAdmin.from("admin_clients").select("id, company, ville, stage, deleted_at, crm").not("deleted_at", "is", null),
+    supabaseAdmin.from("admin_clients").select("id, company, ville, stage, deleted_at, crm").not("deleted_at", "is", null).neq("crm", "espace"),
     supabaseAdmin.from("admin_accounts").select("id, name, sector, deleted_at, crm").not("deleted_at", "is", null),
     monEmail ? mesNotes.ilike("owner_email", monEmail) : mesNotes,
   ]);

@@ -117,7 +117,7 @@ export class SupabaseRepo implements AdminRepo {
     const [contactsRes, clientsRes, pcRes, pdRes, suiviRes, docsRes, typesRes, actRes, stagesRes, fieldsRes, accountsRes, pipesRes, tagsRes] =
       await Promise.all([
         sb.from("admin_network_contacts").select("*").order("created_at", { ascending: false }),
-        sb.from("admin_clients").select("*").is("deleted_at", null).order("created_at", { ascending: true }),
+        sb.from("admin_clients").select("*").is("deleted_at", null).neq("crm", "espace").order("created_at", { ascending: true }),
         sb.from("admin_client_contacts").select("*"),
         sb.from("admin_client_docs").select("*"),
         sb.from("admin_suivis").select("*"),

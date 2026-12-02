@@ -1,9 +1,12 @@
 // Menu Clients › Espaces clients : les espaces client.avisdoc.fr de chaque client
 // (utilisateurs, connexions, documents, journées), et la fiche de gestion d'un espace.
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ExternalLink, Search } from "lucide-react";
-import { Badge, Card, PageHeader, SectionLabel } from "../components/ui";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Badge, Card, Modal, PageHeader } from "../components/ui";
+import { confirmer } from "../components/Confirmation";
+import { espaceRepo } from "../espace/espaceRepo";
 import { frDate } from "../lib/format";
 import { cn } from "@/lib/utils";
 import EspaceClientCard from "../espace/EspaceClientCard";
@@ -25,6 +28,8 @@ const VUES: { key: Vue; label: string }[] = [
   { key: "a_configurer", label: "À configurer" },
 ];
 
+const BOUTON_PRINCIPAL =
+  "inline-flex h-10 items-center gap-1.5 rounded-full bg-avisdoc-teal px-4 text-[13px] font-bold text-white transition-[filter] hover:brightness-95 disabled:opacity-50";
 const BOUTON_SITE =
   "inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-[13px] font-semibold text-avisdoc-ink transition-colors hover:border-avisdoc-teal";
 
@@ -34,6 +39,24 @@ export default function EspacesClients() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [vue, setVue] = useState<Vue>("tous");
   const [q, setQ] = useState("");
+  const [creation, setCreation] = useState(false);
+  const [nom, setNom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+
+  const creer = async () => {
+    if (!nom.trim()) return;
+    setBusy(true);
+    try {
+      const id = await espacesRepo.creer(nom);
+      toast.success("Espace créé : ajoutez le logo, le domaine et les utilisateurs.");
+      navigate(`/espace-clients/${id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Création impossible.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     espacesRepo.liste()
@@ -56,9 +79,14 @@ export default function EspacesClients() {
         title="Espaces clients"
         subtitle={`${items.length} client${items.length > 1 ? "s" : ""} · ${compte("actif")} espace${compte("actif") > 1 ? "s" : ""} actif${compte("actif") > 1 ? "s" : ""} sur client.avisdoc.fr`}
         action={
-          <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
-            <ExternalLink className="size-4" /> Ouvrir client.avisdoc.fr
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
+              <ExternalLink className="size-4" /> Ouvrir client.avisdoc.fr
+            </a>
+            <button type="button" onClick={() => { setNom(""); setCreation(true); }} className={BOUTON_PRINCIPAL}>
+              <Plus className="size-4" /> Créer un espace
+            </button>
+          </div>
         }
       />
 
@@ -113,7 +141,7 @@ export default function EspacesClients() {
                     {c.company || "Sans nom"}
                   </Link>
                   <span className="text-[12px] text-muted-foreground">
-                    {c.stage}{!c.logo && " · sans logo"}
+                    {c.independant ? "Espace indépendant" : "Venu du CRM"}{!c.logo && " · sans logo"}
                   </span>
                 </td>
                 <td className="px-2.5 py-3"><Badge className={ETAT[c.etat].cls}>{ETAT[c.etat].label}</Badge></td>
@@ -142,12 +170,42 @@ export default function EspacesClients() {
         {!loading && rows.length === 0 && (
           <p className="px-5 py-10 text-center text-sm text-muted-foreground">
             {items.length === 0
-              ? "Aucun espace client. Un espace se prépare dès qu'une affaire passe en « Signé » au Pipeline."
+              ? "Aucun espace client. Créez-en un avec « Créer un espace »."
               : "Aucun client dans cette vue."}
           </p>
         )}
         {loading && <p className="px-5 py-10 text-center text-sm text-muted-foreground">Chargement…</p>}
       </Card>
+
+      {creation && (
+        <Modal onClose={() => setCreation(false)}>
+          <h2 className="mb-4 font-display text-xl font-semibold text-avisdoc-ink">Créer un espace client</h2>
+          <form
+            onSubmit={(e) => { e.preventDefault(); void creer(); }}
+            className="flex flex-col gap-4"
+          >
+            <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-avisdoc-ink">
+              Nom du client
+              <input
+                autoFocus
+                value={nom}
+                onChange={(e) => setNom(e.target.value)}
+                placeholder="Ex. Mairie de Lyon"
+                className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-[14px] font-normal outline-none focus:border-avisdoc-teal"
+              />
+            </label>
+            <p className="text-[12.5px] text-muted-foreground">
+              L'espace est indépendant du CRM. Vous ajouterez ensuite le logo, le domaine e-mail et les utilisateurs à inviter.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCreation(false)} className={BOUTON_SITE}>Annuler</button>
+              <button type="submit" disabled={busy || !nom.trim()} className={BOUTON_PRINCIPAL}>
+                {busy ? "Création…" : "Créer l'espace"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -155,8 +213,39 @@ export default function EspacesClients() {
 /** Fiche de gestion d'un espace client : logo, domaines, utilisateurs, documents, rendez-vous. */
 export function EspaceClientFiche() {
   const { id } = useParams<{ id: string }>();
-  const [client, setClient] = useState<{ id: string; company: string; stage: string } | null>(null);
+  const [client, setClient] = useState<{ id: string; company: string; stage: string; crm: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [edition, setEdition] = useState<string | null>(null);
+  const navigate = useNavigate();
+
+  const renommer = async () => {
+    if (!client || !edition?.trim()) return;
+    try {
+      await espacesRepo.renommer(client.id, edition);
+      setClient({ ...client, company: edition.trim() });
+      setEdition(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Renommage impossible.");
+    }
+  };
+
+  const supprimer = async () => {
+    if (!client) return;
+    const ok = await confirmer({
+      titre: `Supprimer l'espace de ${client.company} ?`,
+      message: "Les utilisateurs perdent leur accès à client.avisdoc.fr ; le logo, les documents générés et les rendez-vous sont effacés. C'est définitif.",
+      action: "Supprimer l'espace",
+      definitif: true,
+    });
+    if (!ok) return;
+    try {
+      await espaceRepo.supprimerClient(client.id);
+      toast.success("Espace supprimé.");
+      navigate("/espace-clients");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Suppression impossible.");
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -179,14 +268,34 @@ export function EspaceClientFiche() {
       </Link>
       <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{client.company}</h1>
-          <p className="mt-1 text-[13px] text-muted-foreground">Espace client sur client.avisdoc.fr · affaire « {client.stage} » au Pipeline</p>
+          {edition === null ? (
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-2xl font-semibold text-avisdoc-ink">{client.company}</h1>
+              <button type="button" onClick={() => setEdition(client.company)} aria-label="Renommer l'espace" title="Renommer" className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-avisdoc-ink">
+                <Pencil className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); void renommer(); }} className="flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="nom-espace">Nom du client</label>
+              <input id="nom-espace" autoFocus value={edition} onChange={(e) => setEdition(e.target.value)} className="rounded-xl border border-border bg-card px-3 py-2 text-[15px] outline-none focus:border-avisdoc-teal" />
+              <button type="submit" className={BOUTON_PRINCIPAL}>Enregistrer</button>
+              <button type="button" onClick={() => setEdition(null)} className={BOUTON_SITE}>Annuler</button>
+            </form>
+          )}
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            Espace client sur client.avisdoc.fr{client.crm === "espace" ? "" : " · créé depuis une affaire du CRM"}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to={`/crm/${client.id}`} className={BOUTON_SITE}>Ouvrir l'affaire</Link>
           <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
             <ExternalLink className="size-4" /> client.avisdoc.fr
           </a>
+          {client.crm === "espace" && (
+            <button type="button" onClick={() => void supprimer()} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-rose-200 px-4 text-[13px] font-semibold text-rose-700 transition-colors hover:border-rose-400">
+              <Trash2 className="size-4" /> Supprimer l'espace
+            </button>
+          )}
         </div>
       </Card>
       <div className="flex flex-wrap items-start gap-5">
@@ -194,7 +303,6 @@ export function EspaceClientFiche() {
           <EspaceClientCard clientId={client.id} clientName={client.company} />
         </div>
         <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-5">
-          <SectionLabel className="sr-only">Rendez-vous</SectionLabel>
           <RendezVousCard clientId={client.id} />
         </div>
       </div>

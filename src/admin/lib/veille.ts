@@ -223,7 +223,7 @@ export async function statutsEntreprises(entreprises: string[]) {
     const motif = echappeLike(nom);
     const [comptes, affaires, prospects] = await Promise.all([
       supabaseAdmin.from("admin_accounts").select("id, referent, client_id").ilike("name", motif).is("deleted_at", null).limit(1),
-      supabaseAdmin.from("admin_clients").select("id, referent").ilike("company", motif).is("deleted_at", null).limit(1),
+      supabaseAdmin.from("admin_clients").select("id, referent").ilike("company", motif).is("deleted_at", null).neq("crm", "espace").limit(1),
       supabaseAdmin.from("admin_prospects").select("id, referent, converted_client_id").ilike("name", motif).is("deleted_at", null).limit(1),
     ]);
     const compte = comptes.data?.[0];

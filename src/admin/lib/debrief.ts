@@ -191,7 +191,7 @@ async function creerLaFiche(e: EntrepriseVue, par: string, etapeDeDepart?: strin
 
   const [prospects, affaires, comptes] = await Promise.all([
     supabaseAdmin.from("admin_prospects").select("id, name").is("deleted_at", null).limit(500),
-    supabaseAdmin.from("admin_clients").select("id, company").is("deleted_at", null).limit(500),
+    supabaseAdmin.from("admin_clients").select("id, company").is("deleted_at", null).neq("crm", "espace").limit(500),
     supabaseAdmin.from("admin_accounts").select("id, name").is("deleted_at", null).limit(500),
   ]);
 

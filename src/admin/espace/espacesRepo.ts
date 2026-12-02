@@ -1,7 +1,7 @@
 // Vue d'ensemble des espaces clients (client.avisdoc.fr) pour le menu Clients du Hub.
-// Une ligne par affaire du Pipeline qui a un espace (utilisateur, domaine ou espace créé)
-// ou qui est signée (espace à configurer). Lecture seule : la gestion fine reste dans
-// EspaceClientCard / RendezVousCard.
+// Un espace = une ligne admin_clients : soit créée ici, indépendante du CRM (crm = 'espace'),
+// soit une affaire du Pipeline qui a déjà un espace (utilisateurs ou domaines).
+// La gestion fine reste dans EspaceClientCard / RendezVousCard.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { supabaseAdmin as sb } from "../data/supabaseAdmin";
 
@@ -11,6 +11,8 @@ export interface EspaceResume {
   id: string;
   company: string;
   stage: string;
+  /** Créé depuis le menu Clients, hors CRM. */
+  independant: boolean;
   logo: boolean;
   espaceCreeLe: string | null;
   utilisateurs: number;
@@ -33,7 +35,7 @@ export const espacesRepo = {
   async liste(): Promise<EspaceResume[]> {
     const today = new Date().toISOString().slice(0, 10);
     const [cliRes, usrRes, domRes, docRes, jouRes] = await Promise.all([
-      sb.from("admin_clients").select("id, company, stage, logo_path, espace_cree_le").is("deleted_at", null),
+      sb.from("admin_clients").select("id, company, stage, crm, logo_path, espace_cree_le").is("deleted_at", null),
       sb.from("admin_client_espace_users").select("client_id, premiere_connexion_le"),
       sb.from("admin_client_domaines").select("client_id, domaine"),
       sb.from("admin_generated_docs").select("client_id"),
@@ -59,13 +61,14 @@ export const espacesRepo = {
     for (const j of (jouRes.data ?? []) as any[]) if (!journees.has(j.client_id)) journees.set(j.client_id, { date: j.date, lieu: j.lieu ?? "" });
 
     return ((cliRes.data ?? []) as any[])
-      .filter((c) => c.stage === "Signé" || users.has(c.id) || domaines.has(c.id) || c.espace_cree_le)
+      .filter((c) => c.crm === "espace" || users.has(c.id) || domaines.has(c.id))
       .map((c): EspaceResume => {
         const u = users.get(c.id) ?? { n: 0, co: 0, der: null };
         return {
           id: c.id,
           company: c.company ?? "",
           stage: c.stage ?? "",
+          independant: c.crm === "espace",
           logo: !!c.logo_path,
           espaceCreeLe: c.espace_cree_le ?? null,
           utilisateurs: u.n,
@@ -80,8 +83,28 @@ export const espacesRepo = {
       .sort((a, b) => a.company.localeCompare(b.company, "fr"));
   },
 
-  async client(id: string): Promise<{ id: string; company: string; stage: string } | null> {
-    const { data } = await sb.from("admin_clients").select("id, company, stage").eq("id", id).maybeSingle();
+  async client(id: string): Promise<{ id: string; company: string; stage: string; crm: string } | null> {
+    const { data } = await sb.from("admin_clients").select("id, company, stage, crm").eq("id", id).maybeSingle();
     return (data as any) ?? null;
+  },
+
+  /**
+   * Crée un espace indépendant du CRM. Inséré puis passé à « Signé » : le déclencheur
+   * de la base ouvre l'espace (espace_cree_le) et lance la génération des documents.
+   */
+  async creer(nom: string): Promise<string> {
+    const { data, error } = await sb.from("admin_clients")
+      .insert({ company: nom.trim(), crm: "espace", stage: "Nouveau", pipeline_id: null })
+      .select("id").single();
+    if (error) throw error;
+    const id = (data as any).id as string;
+    const maj = await sb.from("admin_clients").update({ stage: "Signé" }).eq("id", id);
+    if (maj.error) throw maj.error;
+    return id;
+  },
+
+  async renommer(id: string, nom: string): Promise<void> {
+    const { error } = await sb.from("admin_clients").update({ company: nom.trim() }).eq("id", id);
+    if (error) throw error;
   },
 };
