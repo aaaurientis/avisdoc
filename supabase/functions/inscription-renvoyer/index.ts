@@ -47,6 +47,7 @@ serve(async (req) => {
       .limit(1)
       .maybeSingle();
 
+    if (!RESEND_API_KEY) console.error("inscription-renvoyer : RESEND_API_KEY absent, aucun e-mail envoyé.");
     if (ins && !TERMINAUX.includes(ins.etat) && RESEND_API_KEY) {
       let token = ins.invite_token;
       const expire = new Date(Date.now() + 7 * 86_400_000).toISOString();
@@ -60,11 +61,22 @@ serve(async (req) => {
         const html =
           `<p>Bonjour,</p><p>Voici votre lien de connexion à votre inscription AvisDoc ` +
           `(valable 7 jours) :</p><p><a href="${lien}">Accéder à mon inscription</a></p>`;
-        await fetch("https://api.resend.com/emails", {
+        const res = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
           body: JSON.stringify({ from: EMAIL_FROM, to: cible, subject: "Votre lien de connexion AvisDoc", html }),
-        }).catch((e) => console.error(e));
+        }).catch((e) => { console.error(e); return null; });
+        // Le requérant ne voit rien (on ne divulgue pas l'existence du dossier) : l'échec
+        // est tracé dans les logs et dans l'historique du dossier.
+        const ok = !!res?.ok;
+        const erreur = res && !res.ok ? `Resend ${res.status} : ${(await res.text().catch(() => "")).slice(0, 300)}` : res ? undefined : "requête Resend impossible";
+        if (erreur) console.error(erreur);
+        await admin.from("req_historique").insert({
+          inscription_id: ins.id, acteur: "requerant", action: ok ? "lien_renvoye" : "lien_echec",
+          detail: ok ? { email: cible } : { email: cible, erreur },
+        });
+      } else {
+        console.error(`inscription-renvoyer : lien de connexion non généré pour ${ins.id}`);
       }
     }
   } catch (e) {

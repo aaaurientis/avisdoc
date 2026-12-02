@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Ban, CheckCircle2, Download, ExternalLink, FileSignature, RotateCcw, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Ban, CheckCircle2, ChevronDown, Download, ExternalLink, FileSignature, Mail, RotateCcw, ShieldCheck, Trash2, Upload, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import type { ReqDossier, ReqInscription, ReqPiece } from "../../req/types";
 import {
@@ -14,6 +14,9 @@ import {
 import { reqRepo } from "../../req/reqRepo";
 import { frDate } from "../../lib/format";
 import { Badge, Card, Modal, SectionLabel } from "../../components/ui";
+import { confirmer } from "../../components/Confirmation";
+import ActionModal, { type ActionMotif } from "./ActionModal";
+import { actionsPossibles, ETATS_TERMINAUX } from "../../req/types";
 import { cn } from "@/lib/utils";
 
 function Ligne({ k, v }: { k: string; v: ReactNode }) {
@@ -161,6 +164,7 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
               {piece.type === "identite" && (
                 <div className="border-t border-border pt-2">
                   <p className="pb-1 text-[12px] text-muted-foreground">Vérifier la concordance avec la pièce :</p>
+                  <p className="pb-1 text-[11.5px] text-muted-foreground">RGPD : le fichier est supprimé dès la validation ou le refus ; seule la trace du contrôle reste.</p>
                   <Case on={ident.nomOk} set={(v) => setIdent((s) => ({ ...s, nomOk: v }))}>
                     Nom et prénom — <span className="font-semibold">{ins.prenom} {ins.nom}</span>
                   </Case>
@@ -211,26 +215,74 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
   );
 }
 
-/** Transition d'inscription avec motif (suspendre/refuser/résilier). */
-function ActionModal({ action, onClose, onConfirm }: { action: "suspendre" | "refuser" | "resilier"; onClose: () => void; onConfirm: (motif: string) => void }) {
-  const [motif, setMotif] = useState("");
-  const label = action === "suspendre" ? "Suspendre" : action === "refuser" ? "Refuser" : "Résilier";
+/** L'équipe ajoute une pièce au dossier : RCP, URSSAF, ou preuve d'inscription à l'Ordre (avec l'année). */
+function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: () => void }) {
+  const [type, setType] = useState<"ordre" | "rcp" | "urssaf">("ordre");
+  const [annee, setAnnee] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const anneeMax = new Date().getFullYear();
+  const anneeNum = Number(annee);
+  const anneeOk = Number.isInteger(anneeNum) && anneeNum >= 1950 && anneeNum <= anneeMax;
+  const pret = !!file && (type !== "ordre" || anneeOk);
+
+  const envoyer = async () => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Fichier trop volumineux (10 Mo max).");
+      return;
+    }
+    setBusy(true);
+    try {
+      await reqRepo.deposerPieceEquipe({ inscriptionId, type, file, anneeInscription: type === "ordre" ? anneeNum : undefined });
+      toast.success(type === "ordre" ? "Preuve d'inscription à l'Ordre enregistrée." : "Pièce déposée — à contrôler.");
+      setFile(null);
+      setAnnee("");
+      if (fileRef.current) fileRef.current.value = "";
+      onDone();
+    } catch (e) {
+      console.error(e);
+      toast.error(e instanceof Error ? e.message : "Le dépôt a échoué.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const champ = "hub-input rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal";
   return (
-    <Modal onClose={onClose} width={420}>
-      <h2 className="font-display text-lg font-semibold text-avisdoc-ink">{label} l'inscription</h2>
-      <p className="mt-1 text-[13px] text-muted-foreground">Un motif est obligatoire (tracé dans l'historique).</p>
-      <textarea
-        className="hub-input mt-3 w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal"
-        rows={3}
-        placeholder="Motif…"
-        value={motif}
-        onChange={(e) => setMotif(e.target.value)}
-      />
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="hub-btn-outline rounded-full border-[1.5px] border-border px-4 py-2 text-[13px] font-bold text-avisdoc-ink">Annuler</button>
-        <button type="button" disabled={!motif.trim()} onClick={() => onConfirm(motif.trim())} className="rounded-full bg-avisdoc-coral px-5 py-2 text-[13px] font-bold text-white disabled:opacity-40">{label}</button>
-      </div>
-    </Modal>
+    <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-dashed border-border bg-muted/30 p-3">
+      <label className="flex flex-col text-[12px] font-semibold text-muted-foreground">
+        Ajouter une pièce
+        <select value={type} onChange={(e) => setType(e.target.value as typeof type)} className={cn(champ, "mt-0.5")}>
+          <option value="ordre">{PIECE_TYPE_LABEL.ordre}</option>
+          <option value="rcp">{PIECE_TYPE_LABEL.rcp}</option>
+          <option value="urssaf">{PIECE_TYPE_LABEL.urssaf}</option>
+        </select>
+      </label>
+      {type === "ordre" && (
+        <label className="flex flex-col text-[12px] font-semibold text-muted-foreground">
+          Année d'inscription
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1950}
+            max={anneeMax}
+            placeholder="ex. 2015"
+            value={annee}
+            onChange={(e) => setAnnee(e.target.value)}
+            className={cn(champ, "mt-0.5 w-28")}
+          />
+        </label>
+      )}
+      <input ref={fileRef} type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="max-w-[260px] text-[12.5px]" />
+      <button type="button" onClick={() => void envoyer()} disabled={busy || !pret} className="inline-flex items-center gap-1.5 rounded-full bg-avisdoc-ink px-4 py-2 text-[12.5px] font-bold text-white disabled:opacity-40">
+        <Upload className="size-3.5" /> {busy ? "Envoi…" : "Enregistrer"}
+      </button>
+      <p className="w-full text-[11.5px] text-muted-foreground">
+        La pièce d'identité n'est pas conservée (RGPD) : son fichier est supprimé dès qu'elle est contrôlée.
+      </p>
+    </div>
   );
 }
 
@@ -239,8 +291,11 @@ export default function Fiche() {
   const [dossier, setDossier] = useState<ReqDossier | null>(null);
   const [loading, setLoading] = useState(true);
   const [controle, setControle] = useState<ReqPiece | null>(null);
-  const [action, setAction] = useState<"suspendre" | "refuser" | "resilier" | null>(null);
+  const [action, setAction] = useState<ActionMotif | null>(null);
   const [envoiContrat, setEnvoiContrat] = useState(false);
+  const [histOuvert, setHistOuvert] = useState(false);
+  const [occupe, setOccupe] = useState(false);
+  const navigate = useNavigate();
 
   const charger = useCallback(async () => {
     if (!id) return;
@@ -309,6 +364,43 @@ export default function Fiche() {
     }
   };
 
+  const renvoyer = async () => {
+    if (!id || !dossier) return;
+    setOccupe(true);
+    try {
+      await reqRepo.renvoyerLien(id);
+      toast.success(`Lien de connexion renvoyé à ${dossier.inscription.email}.`);
+    } catch (e) {
+      console.error(e);
+      toast.error(e instanceof Error ? e.message : "L'envoi a échoué.");
+    } finally {
+      setOccupe(false);
+      void charger(); // l'envoi (ou son échec) est tracé dans l'historique
+    }
+  };
+
+  const supprimer = async () => {
+    if (!id || !dossier) return;
+    const nom = `${dossier.inscription.prenom} ${dossier.inscription.nom}`;
+    const ok = await confirmer({
+      titre: `Supprimer le profil de ${nom} ?`,
+      message: "Le dossier, ses pièces, ses contrats, son historique et son accès au portail sont effacés. C'est définitif.",
+      action: "Supprimer",
+      definitif: true,
+    });
+    if (!ok) return;
+    setOccupe(true);
+    try {
+      await reqRepo.supprimer(id);
+      toast.success(`Profil de ${nom} supprimé.`);
+      navigate("/infirmieres");
+    } catch (e) {
+      console.error(e);
+      toast.error(e instanceof Error ? e.message : "La suppression a échoué.");
+      setOccupe(false);
+    }
+  };
+
   const confirmerAction = async (motif: string) => {
     if (!id || !action) return;
     try {
@@ -318,7 +410,7 @@ export default function Fiche() {
       void charger();
     } catch (e) {
       console.error(e);
-      toast.error("L'action a échoué.");
+      toast.error(e instanceof Error ? e.message : "L'action a échoué.");
     }
   };
 
@@ -332,7 +424,8 @@ export default function Fiche() {
   }
 
   const { inscription: i, pieces, contrats, historique } = dossier;
-  const terminal = ["refusee", "resiliee", "abandonnee"].includes(i.etat);
+  const terminal = ETATS_TERMINAUX.includes(i.etat);
+  const possible = actionsPossibles(i.etat);
 
   // Éligibilité à l'affectation (RI-01) : active + RCP & URSSAF valides et non échues.
   const today = new Date().toISOString().slice(0, 10);
@@ -364,17 +457,22 @@ export default function Fiche() {
               <CheckCircle2 className="size-3.5" /> Réactiver
             </button>
           )}
-          {i.etat === "active" && (
+          {possible.renvoyer && (
+            <button type="button" onClick={() => void renvoyer()} disabled={occupe} title="Renvoyer le lien de connexion par e-mail" className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3.5 py-1.5 text-[12.5px] font-bold text-avisdoc-ink disabled:opacity-50">
+              <Mail className="size-3.5" /> Renvoyer le lien
+            </button>
+          )}
+          {possible.suspendre && (
             <button type="button" onClick={() => setAction("suspendre")} className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-[12.5px] font-bold text-amber-700">
               <Ban className="size-3.5" /> Suspendre
             </button>
           )}
-          {!terminal && (
+          {possible.refuser && (
             <button type="button" onClick={() => setAction("refuser")} className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3.5 py-1.5 text-[12.5px] font-bold text-rose-700">
               <XCircle className="size-3.5" /> Refuser
             </button>
           )}
-          {i.etat === "active" && (
+          {possible.resilier && (
             <button type="button" onClick={() => setAction("resilier")} className="inline-flex items-center gap-1.5 rounded-full bg-slate-200 px-3.5 py-1.5 text-[12.5px] font-bold text-slate-700">
               Résilier
             </button>
@@ -384,6 +482,9 @@ export default function Fiche() {
               <RotateCcw className="size-3.5" /> Réinitialiser
             </button>
           )}
+          <button type="button" onClick={() => void supprimer()} disabled={occupe} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-[12.5px] font-bold text-muted-foreground transition-colors hover:border-avisdoc-coral hover:text-avisdoc-coral disabled:opacity-50">
+            <Trash2 className="size-3.5" /> Supprimer le profil
+          </button>
         </div>
       </div>
 
@@ -478,13 +579,21 @@ export default function Fiche() {
                     {PIECE_ETAT_LABEL[p.etat]}
                   </Badge>
                   <span className="text-[12px] text-muted-foreground">
-                    {p.dateFin ? `échéance ${frDate(p.dateFin)}` : p.dateEmission ? `émise le ${frDate(p.dateEmission)}` : ""}
+                    {p.type === "ordre" && p.anneeInscription
+                      ? `inscrit(e) en ${p.anneeInscription}`
+                      : p.dateFin ? `échéance ${frDate(p.dateFin)}` : p.dateEmission ? `émise le ${frDate(p.dateEmission)}` : ""}
                   </span>
                   {p.motif && <span className="text-[12px] text-avisdoc-coral">{MOTIF_LABEL[p.motif as MotifRefus] ?? p.motif}</span>}
                   <div className="ml-auto flex gap-1.5">
-                    <button type="button" onClick={() => void consulter(p)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
-                      <ExternalLink className="size-3" /> Consulter
-                    </button>
+                    {p.storagePath ? (
+                      <button type="button" onClick={() => void consulter(p)} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11.5px] font-bold text-avisdoc-ink transition-[filter] hover:brightness-95">
+                        <ExternalLink className="size-3" /> Consulter
+                      </button>
+                    ) : p.type === "identite" ? (
+                      <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground" title="La pièce d'identité n'est pas conservée après contrôle (RGPD).">
+                        <ShieldCheck className="size-3.5" /> Fichier supprimé après contrôle (RGPD)
+                      </span>
+                    ) : null}
                     {p.etat === "deposee" && (
                       <button type="button" onClick={() => setControle(p)} className="inline-flex items-center gap-1 rounded-full bg-avisdoc-ink px-2.5 py-1 text-[11.5px] font-bold text-white">
                         Contrôler
@@ -495,18 +604,30 @@ export default function Fiche() {
               ))}
             </div>
           )}
+          <AjoutPiece inscriptionId={i.id} onDone={() => void charger()} />
         </Card>
 
         <Card className="p-5 lg:col-span-2">
-          <SectionLabel className="mb-2">Historique</SectionLabel>
-          {historique.length === 0 ? (
-            <p className="text-[13px] italic text-muted-foreground">Aucun événement.</p>
+          <button
+            type="button"
+            onClick={() => setHistOuvert((o) => !o)}
+            aria-expanded={histOuvert}
+            className="flex w-full items-center gap-2 text-left"
+          >
+            <SectionLabel className="mb-0">Historique</SectionLabel>
+            <span className="text-[12px] text-muted-foreground">
+              {historique.length} évènement{historique.length > 1 ? "s" : ""}
+            </span>
+            <ChevronDown className={cn("ml-auto size-4 text-muted-foreground transition-transform", histOuvert && "rotate-180")} />
+          </button>
+          {!histOuvert ? null : historique.length === 0 ? (
+            <p className="mt-3 text-[13px] italic text-muted-foreground">Aucun événement.</p>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="mt-3 flex flex-col gap-1.5">
               {historique.map((h) => {
                 const d = (h.detail ?? {}) as Record<string, unknown>;
                 const detail = (d.erreur ?? d.manquants ?? d.motif) as string | undefined;
-                const echec = h.action === "contrat_echec" || h.action === "contrat_bloque";
+                const echec = h.action === "contrat_echec" || h.action === "contrat_bloque" || h.action === "lien_echec";
                 return (
                   <div key={h.id} className="flex flex-col text-[12.5px]">
                     <div className="flex gap-3">

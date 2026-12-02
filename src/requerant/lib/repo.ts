@@ -48,6 +48,7 @@ function toPiece(r: any): ReqPiece {
     dateEmission: r.date_emission ?? null,
     dateFin: r.date_fin ?? null,
     codeUrssafVerifie: r.code_urssaf_verifie ?? null,
+    anneeInscription: typeof r.annee_inscription === "number" ? r.annee_inscription : null,
     motif: r.motif ?? null,
     deposeeLe: r.deposee_le,
     controleeLe: r.controlee_le ?? null,

@@ -15,7 +15,7 @@ export type ReqEtat =
   | "resiliee"
   | "abandonnee";
 
-export type PieceType = "rcp" | "urssaf" | "identite";
+export type PieceType = "rcp" | "urssaf" | "identite" | "ordre";
 export type PieceEtat = "deposee" | "validee" | "refusee" | "expiree" | "remplacee";
 
 export type MotifRefus =
@@ -75,6 +75,8 @@ export interface ReqPiece {
   dateEmission: string | null;
   dateFin: string | null;
   codeUrssafVerifie: boolean | null;
+  /** Ordre : année d'inscription. */
+  anneeInscription: number | null;
   motif: string | null;
   deposeeLe: string;
   controleeLe: string | null;
@@ -146,6 +148,7 @@ export const PIECE_TYPE_LABEL: Record<PieceType, string> = {
   rcp: "Responsabilité civile (RCP)",
   urssaf: "Attestation URSSAF",
   identite: "Pièce d'identité",
+  ordre: "Preuve d'inscription à l'Ordre",
 };
 
 export const PIECE_ETAT_LABEL: Record<PieceEtat, string> = {
@@ -173,3 +176,17 @@ export const ETATS_A_TRAITER: ReqEtat[] = [
   "pieces_a_valider",
   "pret_a_signer",
 ];
+
+/** États sans retour (seule la réinitialisation les rouvre). */
+export const ETATS_TERMINAUX: ReqEtat[] = ["refusee", "resiliee", "abandonnee"];
+
+/** Les actions possibles depuis un état — mêmes règles dans la liste et sur la fiche. */
+export function actionsPossibles(etat: ReqEtat) {
+  const terminal = ETATS_TERMINAUX.includes(etat);
+  return {
+    suspendre: etat === "active",
+    refuser: !terminal,
+    resilier: etat === "active",
+    renvoyer: !terminal,
+  };
+}
