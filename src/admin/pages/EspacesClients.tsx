@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import EspaceClientCard from "../espace/EspaceClientCard";
 import RendezVousCard from "../espace/RendezVousCard";
 import { CLIENT_APP_URL } from "../espace/rdvRepo";
-import { espacesRepo, type EspaceResume, type EtatEspace } from "../espace/espacesRepo";
+import { espacesRepo, type ClientExistant, type EspaceResume, type EtatEspace } from "../espace/espacesRepo";
 
 const ETAT: Record<EtatEspace, { label: string; cls: string }> = {
   actif: { label: "Actif", cls: "bg-emerald-100 text-emerald-700" },
@@ -42,7 +42,7 @@ export default function EspacesClients() {
   const [creation, setCreation] = useState(false);
   const [nom, setNom] = useState("");
   const [busy, setBusy] = useState(false);
-  const [existants, setExistants] = useState<{ id: string; nom: string; affaireId: string | null; secteur: string }[] | null>(null);
+  const [existants, setExistants] = useState<ClientExistant[] | null>(null);
   const [choix, setChoix] = useState<string | null>(null);
 
   const ouvrirCreation = () => {
@@ -55,9 +55,9 @@ export default function EspacesClients() {
         .catch((e) => { setExistants([]); toast.error(e instanceof Error ? e.message : "Liste des clients indisponible."); });
     }
   };
-  // Un client a déjà un espace si son affaire en porte un, ou si un espace porte son nom.
-  const aDejaUnEspace = (c: { nom: string; affaireId: string | null }) =>
-    items.some((e) => e.id === c.affaireId || e.company.trim().toLowerCase() === c.nom.trim().toLowerCase());
+  // Un client Qonto a déjà un espace si un espace lui est rattaché, ou porte son nom.
+  const aDejaUnEspace = (c: ClientExistant) =>
+    items.some((e) => e.qontoClientId === c.id || e.company.trim().toLowerCase() === c.nom.trim().toLowerCase());
   const navigate = useNavigate();
 
   const creer = async () => {
@@ -65,7 +65,7 @@ export default function EspacesClients() {
     if (!client) return;
     setBusy(true);
     try {
-      const id = await espacesRepo.creer(client.nom);
+      const id = await espacesRepo.creer(client.nom, client.id);
       toast.success("Espace créé : ajoutez le logo, le domaine et les utilisateurs.");
       navigate(`/espace-clients/${id}`);
     } catch (e) {
@@ -209,7 +209,7 @@ export default function EspacesClients() {
                   autoFocus
                   value={nom}
                   onChange={(e) => setNom(e.target.value)}
-                  placeholder="Rechercher dans les clients existants…"
+                  placeholder="Rechercher un client (Facturation)…"
                   className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3.5 text-[14px] font-normal outline-none focus:border-avisdoc-teal"
                 />
               </span>
@@ -221,7 +221,7 @@ export default function EspacesClients() {
                 const t = nom.trim().toLowerCase();
                 const liste = existants.filter((c) => !t || c.nom.toLowerCase().includes(t));
                 if (liste.length === 0) {
-                  return <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">Aucun client trouvé dans le fichier client.</p>;
+                  return <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">Aucun client trouvé dans Finance › Facturation (Qonto).</p>;
                 }
                 return liste.map((c) => {
                   const deja = aDejaUnEspace(c);
@@ -242,7 +242,7 @@ export default function EspacesClients() {
                     >
                       <span className="min-w-0">
                         <span className="block truncate">{c.nom}</span>
-                        {c.secteur && <span className="block truncate text-[12px] font-normal text-muted-foreground">{c.secteur}</span>}
+                        {c.detail && <span className="block truncate text-[12px] font-normal text-muted-foreground">{c.detail}</span>}
                       </span>
                       {deja ? (
                         <span className="shrink-0 text-[11.5px] text-muted-foreground">Espace existant</span>

@@ -4,6 +4,9 @@
 // La gestion fine reste dans EspaceClientCard / RendezVousCard.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { supabaseAdmin as sb } from "../data/supabaseAdmin";
+import { devisRepo } from "./devisRepo";
+
+export interface ClientExistant { id: string; nom: string; detail: string }
 
 export type EtatEspace = "actif" | "invite" | "a_configurer";
 
@@ -13,6 +16,8 @@ export interface EspaceResume {
   stage: string;
   /** Créé depuis le menu Clients, hors CRM. */
   independant: boolean;
+  /** Client Qonto (Finance › Facturation) d'où vient l'espace. */
+  qontoClientId: string | null;
   logo: boolean;
   espaceCreeLe: string | null;
   utilisateurs: number;
@@ -35,7 +40,7 @@ export const espacesRepo = {
   async liste(): Promise<EspaceResume[]> {
     const today = new Date().toISOString().slice(0, 10);
     const [cliRes, usrRes, domRes, docRes, jouRes] = await Promise.all([
-      sb.from("admin_clients").select("id, company, stage, crm, logo_path, espace_cree_le").is("deleted_at", null),
+      sb.from("admin_clients").select("id, company, stage, crm, logo_path, espace_cree_le, qonto_client_id").is("deleted_at", null),
       sb.from("admin_client_espace_users").select("client_id, premiere_connexion_le"),
       sb.from("admin_client_domaines").select("client_id, domaine"),
       sb.from("admin_generated_docs").select("client_id"),
@@ -69,6 +74,7 @@ export const espacesRepo = {
           company: c.company ?? "",
           stage: c.stage ?? "",
           independant: c.crm === "espace",
+          qontoClientId: c.qonto_client_id ?? null,
           logo: !!c.logo_path,
           espaceCreeLe: c.espace_cree_le ?? null,
           utilisateurs: u.n,
@@ -92,9 +98,9 @@ export const espacesRepo = {
    * Crée un espace indépendant du CRM. Inséré puis passé à « Signé » : le déclencheur
    * de la base ouvre l'espace (espace_cree_le) et lance la génération des documents.
    */
-  async creer(nom: string): Promise<string> {
+  async creer(nom: string, qontoClientId: string | null = null): Promise<string> {
     const { data, error } = await sb.from("admin_clients")
-      .insert({ company: nom.trim(), crm: "espace", stage: "Nouveau", pipeline_id: null })
+      .insert({ company: nom.trim(), crm: "espace", stage: "Nouveau", pipeline_id: null, qonto_client_id: qontoClientId })
       .select("id").single();
     if (error) throw error;
     const id = (data as any).id as string;
@@ -103,12 +109,12 @@ export const espacesRepo = {
     return id;
   },
 
-  /** Clients existants (Fichier client des CRM), pour choisir à qui ouvrir un espace. */
-  async clientsExistants(): Promise<{ id: string; nom: string; affaireId: string | null; secteur: string }[]> {
-    const { data, error } = await sb.from("admin_accounts")
-      .select("id, name, client_id, sector").is("deleted_at", null).order("name");
-    if (error) throw error;
-    return ((data ?? []) as any[]).map((a) => ({ id: a.id, nom: a.name ?? "", affaireId: a.client_id ?? null, secteur: a.sector ?? "" }));
+  /** Clients existants : les clients Qonto (Finance › Facturation). */
+  async clientsExistants(): Promise<ClientExistant[]> {
+    const r = await devisRepo.apercuClients();
+    return ((r?.clients ?? []) as any[])
+      .map((c) => ({ id: c.id as string, nom: (c.name ?? "") as string, detail: [c.tax_id, c.ville].filter(Boolean).join(" · ") }))
+      .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
   },
 
   async renommer(id: string, nom: string): Promise<void> {
