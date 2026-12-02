@@ -13,7 +13,7 @@ import InviterModal from "./infirmieres/InviterModal";
 import ActionModal, { type ActionMotif } from "./infirmieres/ActionModal";
 import { actionsPossibles } from "../req/types";
 
-const COLS = "minmax(160px,2fr) 120px 150px 150px 230px";
+const COLS = "minmax(160px,2fr) 115px 140px 150px max-content";
 
 type Vue = "toutes" | "a_traiter" | "echeances" | "suspendues";
 const VUES: { key: Vue; label: string }[] = [
@@ -23,7 +23,7 @@ const VUES: { key: Vue; label: string }[] = [
   { key: "suspendues", label: "Suspendues" },
 ];
 
-const BTN = "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-[filter] hover:brightness-95 disabled:opacity-40";
+const BTN = "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-[filter] hover:brightness-95 disabled:opacity-40";
 
 function joursAvant(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -157,7 +157,7 @@ export default function Infirmieres() {
       </div>
 
       <Card className="overflow-x-auto">
-        <div style={{ minWidth: 860 }}>
+        <div style={{ minWidth: 960 }}>
           <div
             className="grid gap-2.5 border-b border-border/60 px-5 py-3 text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground"
             style={{ gridTemplateColumns: COLS }}
@@ -199,7 +199,7 @@ export default function Infirmieres() {
                   {j != null && j <= 30 && j >= 0 && ` · J-${j}`}
                   {j != null && j < 0 && " · échue"}
                 </div>
-                <div className="flex flex-wrap justify-end gap-1">
+                <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
                   {possible.renvoyer && (
                     <button type="button" disabled={busy} onClick={() => void renvoyer(i)} title="Renvoyer le lien de connexion par e-mail" className={cn(BTN, "bg-muted text-avisdoc-ink")}>
                       <Mail className="size-3" /> Renvoyer
