@@ -52,8 +52,8 @@ serve(async (req) => {
     if (!dernier[p.type] || p.version > dernier[p.type].version) dernier[p.type] = { version: p.version, etat: p.etat };
   }
   const present = (t: string) => dernier[t] && dernier[t].etat !== "remplacee";
-  if (!present("identite") || !present("rcp") || !present("urssaf")) {
-    return json({ error: "Déposez les 3 documents (identité, RCP, URSSAF)." }, 422);
+  if (!present("identite") || !present("rcp") || !present("urssaf") || !present("ordre")) {
+    return json({ error: "Déposez les 4 documents (identité, RCP, URSSAF, inscription à l'Ordre)." }, 422);
   }
 
   // Reporte les détails RCP sur la dernière pièce RCP (pour contrôle + échéances).

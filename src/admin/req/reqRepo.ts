@@ -186,6 +186,7 @@ export const reqRepo = {
     dateFin?: string | null;
     dateEmission?: string | null;
     codeUrssafVerifie?: boolean;
+    anneeInscription?: number;
     motif?: string;
   }): Promise<void> {
     const { error } = await sb.functions.invoke("piece-controler", { body: input });

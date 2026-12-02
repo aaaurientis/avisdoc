@@ -1,4 +1,5 @@
-// Edge Function : l'infirmière dépose une pièce (RCP ou URSSAF). Crée une
+// Edge Function : l'infirmière dépose une pièce (RCP, URSSAF ou preuve d'inscription
+// à l'Ordre, avec l'année d'inscription). Crée une
 // nouvelle version et renvoie une URL d'upload signée (bucket privé req-pieces).
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -31,8 +32,14 @@ serve(async (req) => {
   const uid = u.user?.id;
   if (!uid) return json({ error: "non authentifié" }, 401);
 
-  const { type, filename } = await req.json().catch(() => ({}));
-  if (type !== "rcp" && type !== "urssaf") return json({ error: "type invalide (rcp|urssaf)." }, 400);
+  const { type, filename, anneeInscription } = await req.json().catch(() => ({}));
+  if (type !== "rcp" && type !== "urssaf" && type !== "ordre") {
+    return json({ error: "type invalide (rcp|urssaf|ordre)." }, 400);
+  }
+  const annee = Number(anneeInscription);
+  if (type === "ordre" && !(Number.isInteger(annee) && annee >= 1950 && annee <= new Date().getFullYear())) {
+    return json({ error: "Année d'inscription à l'Ordre invalide." }, 400);
+  }
 
   const admin = createClient(SB_URL, SERVICE);
   const { data: ins } = await admin
@@ -48,6 +55,7 @@ serve(async (req) => {
   const path = `${ins.id}/${type}/v${version}-${safeName(filename)}`;
   const { data: pieceRow, error: insErr } = await admin.from("req_pieces").insert({
     inscription_id: ins.id, type, version, etat: "deposee", storage_path: path,
+    ...(type === "ordre" ? { annee_inscription: annee } : {}),
   }).select("id").single();
   if (insErr) return json({ error: insErr.message }, 500);
 
@@ -56,7 +64,8 @@ serve(async (req) => {
   // date de dernière action.
   await admin.from("req_inscriptions").update({ derniere_action_le: new Date().toISOString() }).eq("id", ins.id);
   await admin.from("req_historique").insert({
-    inscription_id: ins.id, acteur: "requerant", action: "piece_deposee", piece_id: pieceRow.id, detail: { type },
+    inscription_id: ins.id, acteur: "requerant", action: "piece_deposee", piece_id: pieceRow.id,
+    detail: type === "ordre" ? { type, annee_inscription: annee } : { type },
   });
 
   const { data: signed, error: sErr } = await admin.storage.from("req-pieces").createSignedUploadUrl(path);

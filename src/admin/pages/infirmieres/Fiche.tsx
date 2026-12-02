@@ -50,6 +50,10 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
   const [urssaf, setUrssaf] = useState({ dateEmission: "", codeVerifie: false });
   // Pièce d'identité : pas de RPPS (absent d'une CNI) — on vérifie nom + naissance.
   const [ident, setIdent] = useState({ nomOk: false, naissanceOk: false, lieuOk: false });
+  // Ordre : année déclarée par le requérant, à confirmer (ou corriger) sur la pièce.
+  const [ordre, setOrdre] = useState({ annee: piece.anneeInscription ? String(piece.anneeInscription) : "", nomOk: false });
+  const anneeOrdre = Number(ordre.annee);
+  const anneeOrdreOk = Number.isInteger(anneeOrdre) && anneeOrdre >= 1950 && anneeOrdre <= new Date().getFullYear();
   const [motif, setMotif] = useState<MotifRefus | "">("");
   const [autre, setAutre] = useState("");
 
@@ -62,7 +66,9 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
       ? rcp.assureur && rcp.police && rcp.dateFin && rcp.c1 && rcp.c2 && rcp.c3
       : piece.type === "urssaf"
         ? urssaf.dateEmission && urssaf.codeVerifie
-        : ident.nomOk && ident.naissanceOk && ident.lieuOk;
+        : piece.type === "ordre"
+          ? anneeOrdreOk && ordre.nomOk
+          : ident.nomOk && ident.naissanceOk && ident.lieuOk;
   const refusOk = motif && (motif !== "autre" || autre.trim());
 
   const soumettre = async () => {
@@ -84,6 +90,7 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
           dateFin: piece.type === "rcp" ? rcp.dateFin : undefined,
           dateEmission: piece.type === "urssaf" ? urssaf.dateEmission : undefined,
           codeUrssafVerifie: piece.type === "urssaf" ? urssaf.codeVerifie : undefined,
+          anneeInscription: piece.type === "ordre" ? anneeOrdre : undefined,
         });
         toast.success("Pièce validée.");
       }
@@ -159,6 +166,20 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
                   <div className="mt-2 border-t border-border pt-2">
                     <Case on={urssaf.codeVerifie} set={(v) => setUrssaf((s) => ({ ...s, codeVerifie: v }))}>
                       Code de sécurité vérifié sur le site de l'URSSAF
+                    </Case>
+                  </div>
+                </>
+              )}
+              {piece.type === "ordre" && (
+                <>
+                  <label className="text-[12px] font-semibold text-muted-foreground">
+                    Année d'inscription à l'Ordre
+                    <input type="number" inputMode="numeric" min={1950} max={new Date().getFullYear()} className="hub-input mt-0.5 w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal" value={ordre.annee} onChange={(e) => setOrdre((s) => ({ ...s, annee: e.target.value }))} />
+                  </label>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Déclarée par le requérant — corrigez-la si la pièce indique une autre année.</p>
+                  <div className="mt-2 border-t border-border pt-2">
+                    <Case on={ordre.nomOk} set={(v) => setOrdre((s) => ({ ...s, nomOk: v }))}>
+                      Nomme le requérant — <span className="font-semibold">{ins.prenom} {ins.nom}</span>
                     </Case>
                   </div>
                 </>

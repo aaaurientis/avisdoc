@@ -5,7 +5,7 @@ plateforme de téléexpertise (`https://app.avisdoc.fr`, bouton « Téléexperti
 
 | Onglet | Contenu |
 |---|---|
-| **Inscription** | 5 étapes : Dossier (identité, RCP, URSSAF) → Formation → Quiz → Contrat → Actif |
+| **Inscription** | 5 étapes : Dossier (identité, RCP, URSSAF, inscription à l'Ordre + année) → Formation → Quiz → Contrat → Actif |
 | **Mes journées** | Journées à venir (lieu, salle, contact, accès) ; journées passées : compte rendu + facture |
 | **Mes documents** | Validité RCP / URSSAF, dépôt d'une version à jour (expirée ou < 30 j), preuve Ordre |
 

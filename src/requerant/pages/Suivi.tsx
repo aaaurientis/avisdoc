@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Clock, ExternalLink, FileSignature, LogOut, Send } from "lucide-react";
+import { Check, Circle, Clock, ExternalLink, FileSignature, LogOut, Send } from "lucide-react";
 import { toast } from "sonner";
 import AvisdocLogo from "@/components/AvisdocLogo";
 import { portalRepo, type MonDossier } from "../lib/repo";
@@ -10,12 +10,13 @@ import { cn } from "@/lib/utils";
 import InfosForm from "./InfosForm";
 import Uploader from "../components/Uploader";
 import RcpForm from "./RcpForm";
+import { Champ, EnTeteSection, inputCls } from "../components/Formulaire";
 import Formation from "./Formation";
 import Quiz from "./Quiz";
 import Journees from "./Journees";
 import Documents from "./Documents";
 
-// Parcours en 3 étapes : constitution du dossier (3 documents + infos + RCP) →
+// Parcours : constitution du dossier (4 documents + infos + RCP) →
 // soumission → validation par l'équipe → contrat → actif.
 const ETAPES = ["Dossier", "Formation", "Quiz", "Contrat", "Actif"];
 const APP_TELEEXPERTISE = "https://app.avisdoc.fr";
@@ -31,15 +32,26 @@ function etapesFaites(i: ReqInscription): boolean[] {
   const quiz = actif || !!i.quizReussiLe;
   return [dossier, formation, quiz, actif, i.etat === "active"];
 }
-const DOCS: PieceType[] = ["identite", "rcp", "urssaf"];
+const DOCS: PieceType[] = ["identite", "rcp", "urssaf", "ordre"];
+const ANNEE_MAX = new Date().getFullYear();
+const anneeValide = (s: string) => { const n = Number(s); return Number.isInteger(n) && n >= 1950 && n <= ANNEE_MAX; };
 
 // Une ligne par document : statut clair + dépôt quand c'est au requérant d'agir.
-function DocLigne({ type, piece, busy, onFile }: { type: PieceType; piece?: ReqPiece; busy: boolean; onFile: (f: File) => void }) {
+function DocLigne({ type, piece, busy, onFile }: {
+  type: PieceType;
+  piece?: ReqPiece;
+  busy: boolean;
+  onFile: (f: File, anneeInscription?: number) => void;
+}) {
   const etat = piece?.etat;
+  // Preuve d'inscription à l'Ordre : l'année est demandée avant le dépôt du fichier.
+  const [annee, setAnnee] = useState(piece?.anneeInscription ? String(piece.anneeInscription) : "");
+  const ordre = type === "ordre";
   if (etat === "validee") {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13.5px] font-semibold text-emerald-700">
         <Check className="size-4 shrink-0" /> {PIECE_TYPE_LABEL[type]} — validée
+        {ordre && piece?.anneeInscription ? <span className="font-normal">(inscription en {piece.anneeInscription})</span> : null}
       </div>
     );
   }
@@ -53,10 +65,36 @@ function DocLigne({ type, piece, busy, onFile }: { type: PieceType; piece?: ReqP
         {PIECE_TYPE_LABEL[type]}
         {refus && <span className="text-avisdoc-coral"> — refusée, à redéposer</span>}
         {expiree && <span className="text-avisdoc-coral"> — expirée, à renouveler</span>}
-        {depose && <span className="text-[12px] font-normal text-muted-foreground">— déposé</span>}
+        {depose && (
+          <span className="text-[12px] font-normal text-muted-foreground">
+            — déposé{ordre && piece?.anneeInscription ? ` (inscription en ${piece.anneeInscription})` : ""}
+          </span>
+        )}
       </div>
       {refus && piece?.motif && <div className="text-[12px] text-avisdoc-coral">{piece.motif}</div>}
-      <Uploader label={refus || expiree || depose ? "Remplacer" : "Déposer"} busy={busy} onFile={onFile} />
+      {ordre && (
+        <Champ label="Année d'inscription à l'Ordre" vide={!!annee && !anneeValide(annee)} className="max-w-[220px]">
+          <input
+            className={inputCls}
+            type="number"
+            inputMode="numeric"
+            min={1950}
+            max={ANNEE_MAX}
+            placeholder={`ex. ${ANNEE_MAX - 5}`}
+            value={annee}
+            onChange={(e) => setAnnee(e.target.value)}
+          />
+        </Champ>
+      )}
+      {ordre && !anneeValide(annee) ? (
+        <p className="text-[12px] text-muted-foreground">Indiquez l'année d'inscription pour pouvoir déposer la pièce.</p>
+      ) : (
+        <Uploader
+          label={refus || expiree || depose ? "Remplacer" : "Déposer"}
+          busy={busy}
+          onFile={(f) => onFile(f, ordre ? Number(annee) : undefined)}
+        />
+      )}
     </div>
   );
 }
@@ -249,8 +287,12 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
               <RcpForm i={i} onSaved={() => void recharger()} />
 
               <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-                <div className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Vos 3 documents</div>
-                <p className="mt-1 text-[13px] text-muted-foreground">Photo ou PDF, 10 Mo max. La pièce d'identité est détruite après contrôle.</p>
+                <EnTeteSection
+                  numero={3}
+                  titre="Vos 4 documents"
+                  sousTitre="Photo ou PDF, 10 Mo max. Chaque document est envoyé dès que vous le choisissez. La pièce d'identité est détruite après contrôle."
+                  etat={docsOk ? "enregistre" : "vide"}
+                />
                 <div className="mt-4 flex flex-col gap-3">
                   <DocLigne
                     type="identite"
@@ -264,7 +306,31 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
                   />
                   <DocLigne type="rcp" piece={derniere("rcp")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("rcp", f))} />
                   <DocLigne type="urssaf" piece={derniere("urssaf")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("urssaf", f))} />
+                  <DocLigne
+                    key={`ordre-${derniere("ordre")?.id ?? "aucune"}`}
+                    type="ordre"
+                    piece={derniere("ordre")}
+                    busy={busy}
+                    onFile={(f, annee) => void envoyer(() => portalRepo.deposerPiece("ordre", f, annee))}
+                  />
                 </div>
+              </div>
+
+              {/* Récapitulatif avant soumission */}
+              <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
+                <div className="font-display text-[15px] font-semibold text-avisdoc-ink">Avant de soumettre</div>
+                <ul className="mt-2 flex flex-col gap-1.5 text-[13.5px]">
+                  {[
+                    { ok: !!i.infosCompletes, label: "Vos informations enregistrées" },
+                    { ok: rcpOk, label: "Assurance RCP enregistrée" },
+                    ...DOCS.map((t) => ({ ok: docDepose(t), label: `${PIECE_TYPE_LABEL[t]} déposée` })),
+                  ].map((c) => (
+                    <li key={c.label} className={cn("flex items-center gap-2", c.ok ? "text-emerald-700" : "text-muted-foreground")}>
+                      {c.ok ? <Check className="size-4 shrink-0" /> : <Circle className="size-4 shrink-0" />}
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               <button
@@ -277,7 +343,7 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
               </button>
               {!pretASoumettre && (
                 <p className="-mt-1 text-center text-[12.5px] text-muted-foreground">
-                  Pour soumettre : complétez vos informations, l'assurance RCP et déposez les 3 documents.
+                  Le bouton s'active quand tous les points ci-dessus sont cochés.
                 </p>
               )}
             </div>
