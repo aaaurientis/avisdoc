@@ -2,7 +2,7 @@
 //
 // Un point par lieu et par client : toutes les journées d'un client au même endroit forment un seul
 // point, avec leur historique. Sa taille suit le nombre de journées ; orange s'il y a une journée à
-// venir, bleu si toutes sont passées. Un clic ouvre la bulle : pour chaque journée, la date, le lieu,
+// venir, bleu si toutes sont passées (une case met tous les points de la même couleur). Un clic ouvre la bulle : pour chaque journée, la date, le lieu,
 // le client et le nombre de participants (avis rendus ; « à venir » tant qu'elle n'a pas eu lieu).
 // Deux clients au même endroit : deux points, légèrement écartés pour rester visibles.
 //
@@ -34,6 +34,7 @@ const PERIODES: { cle: Periode; label: string }[] = [
 const COULEUR_AVENIR = "#EC7735"; // orange de la charte
 const COULEUR_PASSEE = "#0CA6DF"; // cyan de la charte
 const CLE_NOMBRE = "avisdoc.journees.carte.nombre";
+const CLE_DISTINGUER = "avisdoc.journees.carte.distinguer";
 
 // ── Localisation des lieux, gardée dans le navigateur ─────────────────────────
 // v4 (v3 : positions rangées par client et par lieu ; v4 : recherche dans le département du client) (une commune homonyme se départage par le client) ;
@@ -170,6 +171,23 @@ function Contenu() {
     }
   };
 
+  // Distinguer à venir / passées par la couleur, ou tout de la même couleur : gardé dans le navigateur.
+  const [distinguer, setDistinguer] = useState(() => {
+    try {
+      return localStorage.getItem(CLE_DISTINGUER) !== "non";
+    } catch {
+      return true;
+    }
+  });
+  const basculerDistinguer = (v: boolean) => {
+    setDistinguer(v);
+    try {
+      localStorage.setItem(CLE_DISTINGUER, v ? "oui" : "non");
+    } catch {
+      /* stockage indisponible : le réglage vaut pour cette visite */
+    }
+  };
+
   const toutes = useMemo(() => extraction?.journees ?? [], [extraction]);
   const clients = useMemo(() => compterPar(toutes, (j) => j.client).map((c) => c.cle), [toutes]);
   const lesRequis = useMemo(() => compterPar(toutes, (j) => j.requis).map((c) => c.cle), [toutes]);
@@ -243,20 +261,32 @@ function Contenu() {
             )}
           </span>
           <span className="flex flex-wrap gap-4">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-3 rounded-full" style={{ background: COULEUR_AVENIR }} /> Avec une journée à venir
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-3 rounded-full" style={{ background: COULEUR_PASSEE }} /> Journées passées
-            </span>
+            {distinguer ? (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-3 rounded-full" style={{ background: COULEUR_AVENIR }} /> Avec une journée à venir
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-3 rounded-full" style={{ background: COULEUR_PASSEE }} /> Journées passées
+                </span>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-3 rounded-full" style={{ background: COULEUR_PASSEE }} /> Journées (à venir et passées)
+              </span>
+            )}
             <span>Un point = un client à un lieu · taille = nombre de journées · clic pour l'historique</span>
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-avisdoc-ink">
               <input type="checkbox" checked={avecNombre} onChange={(e) => basculerNombre(e.target.checked)} className="size-4 accent-[hsl(var(--avisdoc-teal))]" />
               Nombre de journées dans les cercles
             </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-avisdoc-ink">
+              <input type="checkbox" checked={distinguer} onChange={(e) => basculerDistinguer(e.target.checked)} className="size-4 accent-[hsl(var(--avisdoc-teal))]" />
+              Couleur différente pour les journées à venir
+            </label>
           </span>
         </div>
-        <CarteGoogle lieux={lieux} coords={coords} participants={participants} avecNombre={avecNombre} />
+        <CarteGoogle lieux={lieux} coords={coords} participants={participants} avecNombre={avecNombre} distinguer={distinguer} />
       </Card>
 
       {nonLocalises.length > 0 && (
@@ -274,12 +304,15 @@ function CarteGoogle({
   coords,
   participants,
   avecNombre,
+  distinguer,
 }: {
   lieux: Lieu[];
   coords: Record<string, Coord>;
   participants: (j: JourneeDepistage) => string;
   /** Afficher le nombre de journées dans chaque cercle, même 1. */
   avecNombre: boolean;
+  /** Orange pour les points avec une journée à venir ; sinon tous de la même couleur. */
+  distinguer: boolean;
 }) {
   const divRef = useRef<HTMLDivElement>(null);
   const carteRef = useRef<any>(null);
@@ -349,7 +382,7 @@ function CarteGoogle({
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: 8 + 10 * Math.sqrt(n / max),
-          fillColor: l.aVenir ? COULEUR_AVENIR : COULEUR_PASSEE,
+          fillColor: distinguer && l.aVenir ? COULEUR_AVENIR : COULEUR_PASSEE,
           fillOpacity: 0.9,
           strokeColor: "#ffffff",
           strokeWeight: 2,
@@ -394,7 +427,7 @@ function CarteGoogle({
         if ((carte.getZoom() ?? 6) > 11) carte.setZoom(11);
       });
     }
-  }, [etat, lieux, coords, participants, avecNombre]);
+  }, [etat, lieux, coords, participants, avecNombre, distinguer]);
 
   return (
     <div className="relative h-[560px]">

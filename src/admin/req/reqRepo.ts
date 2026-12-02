@@ -57,6 +57,7 @@ function toPiece(r: any): ReqPiece {
     dateEmission: r.date_emission ?? null,
     dateFin: r.date_fin ?? null,
     codeUrssafVerifie: r.code_urssaf_verifie ?? null,
+    anneeInscription: typeof r.annee_inscription === "number" ? r.annee_inscription : null,
     motif: r.motif ?? null,
     deposeeLe: r.deposee_le,
     controleeLe: r.controlee_le ?? null,
@@ -88,6 +89,17 @@ function toHist(r: any): ReqHistoriqueItem {
     pieceId: r.piece_id ?? null,
     detail: r.detail ?? null,
   };
+}
+
+/** Le message d'erreur renvoyé par une Edge Function (plutôt que le message générique). */
+async function messageServeur(error: { message: string }): Promise<string> {
+  try {
+    const b = await (error as { context?: { json?: () => Promise<{ error?: string }> } }).context?.json?.();
+    if (b?.error) return b.error;
+  } catch {
+    /* corps illisible */
+  }
+  return error.message;
 }
 
 export const reqRepo = {
@@ -165,7 +177,34 @@ export const reqRepo = {
     const { error } = await sb.functions.invoke("inscription-action", {
       body: { id, action, motif },
     });
-    if (error) throw error;
+    if (error) throw new Error(await messageServeur(error));
+  },
+
+  /** Renvoie le lien de connexion par e-mail (sans changer l'état). */
+  async renvoyerLien(id: string): Promise<void> {
+    const { error } = await sb.functions.invoke("inscription-action", { body: { id, action: "renvoyer" } });
+    if (error) throw new Error(await messageServeur(error));
+  },
+
+  /** Supprime définitivement le profil : fichiers, dossier, historique et compte du portail. */
+  async supprimer(id: string): Promise<void> {
+    const { error } = await sb.functions.invoke("inscription-supprimer", { body: { id } });
+    if (error) throw new Error(await messageServeur(error));
+  },
+
+  /** L'équipe dépose une pièce (RCP, URSSAF ou Ordre avec l'année d'inscription). */
+  async deposerPieceEquipe(input: {
+    inscriptionId: string;
+    type: "rcp" | "urssaf" | "ordre";
+    file: File;
+    anneeInscription?: number;
+  }): Promise<void> {
+    const { data, error } = await sb.functions.invoke("piece-admin-deposer", {
+      body: { inscriptionId: input.inscriptionId, type: input.type, filename: input.file.name, anneeInscription: input.anneeInscription },
+    });
+    if (error) throw new Error(await messageServeur(error));
+    const up = await sb.storage.from(data.bucket).uploadToSignedUrl(data.path, data.token, input.file);
+    if (up.error) throw up.error;
   },
 
   /** Réactive une inscription suspendue (sans motif) après renouvellement. */

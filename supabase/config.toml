@@ -72,8 +72,16 @@ verify_jwt = true
 [functions.piece-controler]
 verify_jwt = true
 
-# Transition d'inscription (suspendre/refuser/résilier) — admin @avisdoc.fr.
+# Transition d'inscription (suspendre/refuser/résilier/renvoyer le lien) — admin @avisdoc.fr.
 [functions.inscription-action]
+verify_jwt = true
+
+# Suppression définitive d'un profil requérant (fichiers, dossier, compte) — admin @avisdoc.fr.
+[functions.inscription-supprimer]
+verify_jwt = true
+
+# Dépôt d'une pièce par l'équipe (RCP, URSSAF, Ordre) — admin @avisdoc.fr.
+[functions.piece-admin-deposer]
 verify_jwt = true
 
 # Rattachement du compte infirmière à son inscription (token du lien).

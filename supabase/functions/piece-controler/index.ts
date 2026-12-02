@@ -77,6 +77,18 @@ serve(async (req) => {
       maj.date_fin = fin.toISOString().slice(0, 10);
     }
   }
+  // Pièce d'identité (RGPD) : le fichier n'est pas conservé. Une fois contrôlée — validée
+  // ou refusée —, il est supprimé du stockage ; seule la trace du contrôle reste.
+  let identiteSupprimee = false;
+  if (piece.type === "identite" && piece.storage_path) {
+    const { error: rmErr } = await admin.storage.from("req-identite").remove([piece.storage_path]);
+    if (rmErr) console.error("suppression identité:", rmErr.message);
+    else {
+      maj.storage_path = null;
+      identiteSupprimee = true;
+    }
+  }
+
   const upd = await admin.from("req_pieces").update(maj).eq("id", pieceId);
   if (upd.error) return json({ error: upd.error.message }, 500);
 
@@ -85,7 +97,7 @@ serve(async (req) => {
     acteur: adminEmail,
     action: decision === "valider" ? "piece_validee" : "piece_refusee",
     piece_id: pieceId,
-    detail: { type: piece.type, motif: body.motif ?? null },
+    detail: { type: piece.type, motif: body.motif ?? null, ...(identiteSupprimee ? { fichier_supprime: true } : {}) },
   });
 
   // 2. Recalcul de l'état de l'inscription (seulement avant contrat).
@@ -106,6 +118,7 @@ serve(async (req) => {
     const estDepose = (t: string) => !!dernier[t] && dernier[t].etat !== "remplacee";
 
     const idOk = ins.identite_source === "psc" || estValide("identite");
+    // La preuve d'inscription à l'Ordre est ajoutée par l'équipe : elle ne bloque pas le parcours.
     const anyRefuse = estRefuse("rcp") || estRefuse("urssaf") || estRefuse("identite");
 
     if (anyRefuse) nouvelEtat = "a_completer";
