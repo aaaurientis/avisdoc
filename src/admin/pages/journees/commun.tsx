@@ -1,7 +1,7 @@
 // Éléments partagés par les pages Journée (Statistiques, Calendrier) et l'encart du tableau de bord.
 import { useState, type ReactNode } from "react";
-import { Check, ChevronRight, Download, Loader2, RefreshCw } from "lucide-react";
-import { Card, PageHeader } from "../../components/ui";
+import { Check, ChevronRight, ClipboardList, Download, Loader2, RefreshCw } from "lucide-react";
+import { Card, Modal, PageHeader } from "../../components/ui";
 import { chargerJournees, choisirExtraction, useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
 import { useAuth } from "../../auth/AuthContext";
 import { dateDuFichier, telechargerExtraction } from "../../data/journeesRepo";
@@ -9,6 +9,10 @@ import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, etatDe, man
 import { cleJournee } from "../../lib/expertises";
 import { exigences } from "../../lib/typologies";
 import ExpertisesJournee, { useAvisDeLaJournee } from "./ExpertisesJournee";
+import { toast } from "sonner";
+import { FormulaireFiche, VueFiche } from "../../components/FicheLogistique";
+import { cleDe, enregistrerFiche, useFichesLogistiques } from "../../data/logistiqueRepo";
+import { ficheComplete, type Fiche } from "../../../../supabase/functions/_shared/fiche-logistique";
 import { cn } from "@/lib/utils";
 import NomPro, { nomPro } from "../../components/NomPro";
 import { affichageStats } from "../../lib/masquage";
@@ -168,6 +172,8 @@ export function LigneJournee({
   const etat = etatDe(j, undefined, regles);
   const typologie = typologieDe(j.client);
   const { avis } = useAvisDeLaJournee(j);
+  const fiches = useFichesLogistiques();
+  const fiche = fiches.get(cleDe(j))?.fiche ?? null;
   return (
     <div className="border-b border-border last:border-b-0">
       <button type="button" onClick={basculer}
@@ -213,14 +219,19 @@ export function LigneJournee({
           <Info label="Devis" valeur={j.devis} />
           <Info label="Requérant" valeur={j.requerant} nom />
           <Info label="Requis" valeur={j.requis} nom />
-          <Info label="Contact" valeur={[j.contactNom, j.contactTel, j.contactEmail].filter(Boolean).join(" · ")} />
-          <Info label="Salle" valeur={j.salle} />
-          <Info label="Accès" valeur={j.acces} />
+          {!fiche && (
+            <>
+              <Info label="Contact" valeur={[j.contactNom, j.contactTel, j.contactEmail].filter(Boolean).join(" · ")} />
+              <Info label="Salle" valeur={j.salle} />
+              <Info label="Accès" valeur={j.acces} />
+            </>
+          )}
           <Info label="Confirmations" valeur={`client ${oui(j.confClient)} · consentements ${oui(j.confConsentements)} · requérant ${oui(j.confRequerant)}`} />
           <Info label="Dermatoscope — envoi" valeur={j.envoiDermatoscope ? `n° ${j.envoiDermatoscope} · ${jour(j.dateEnvoiDermatoscope)}` : ""} />
           <Info label="Dermatoscope — retour" valeur={j.retourDermatoscope ? `n° ${j.retourDermatoscope} · ${jour(j.dateRetourDermatoscope)}` : ""} />
           <Info label="Date de facture" valeur={j.dateFacture ? jour(j.dateFacture) : ""} />
-          <Info label="Autres informations" valeur={j.autres} />
+          {!fiche && <Info label="Autres informations" valeur={j.autres} />}
+          <BlocFicheLogistique j={j} fiche={fiche} />
           <div className="col-span-full mt-2 border-t border-border pt-3">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Expertises de la journée</div>
             <ExpertisesJournee j={j} />
@@ -232,6 +243,57 @@ export function LigneJournee({
 }
 
 const oui = (v: boolean) => (v ? "oui" : "non");
+
+/** Fiche logistique de la journée (remplie par le client sur client.avisdoc.fr, complétée ici). */
+function BlocFicheLogistique({ j, fiche }: { j: JourneeDepistage; fiche: Fiche | null }) {
+  const { user } = useAuth();
+  const [ouvert, setOuvert] = useState(false);
+  const [occupe, setOccupe] = useState(false);
+  const passee = estPassee(j);
+  const enregistrer = async (f: Fiche) => {
+    setOccupe(true);
+    try {
+      await enregistrerFiche(j, f, user?.email ?? "avisdoc");
+      toast.success("Fiche logistique enregistrée.");
+      setOuvert(false);
+    } catch (e) {
+      toast.error((e as { message?: string }).message || "Enregistrement impossible.");
+    } finally {
+      setOccupe(false);
+    }
+  };
+  return (
+    <div className="col-span-full mt-2 border-t border-border pt-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+          Fiche logistique
+          <span className={cn("ml-2 rounded-full px-2 py-0.5 normal-case tracking-normal", fiche ? (ficheComplete(fiche) ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800") : "bg-muted text-muted-foreground")}>
+            {fiche ? (ficheComplete(fiche) ? "remplie" : "incomplète") : "pas encore remplie par le client"}
+          </span>
+        </div>
+        {!passee && (
+          <button type="button" onClick={() => setOuvert(true)} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[12.5px] font-semibold text-avisdoc-ink hover:border-avisdoc-ink">
+            <ClipboardList className="size-3.5" /> {fiche ? "Compléter (IDEL…)" : "Remplir"}
+          </button>
+        )}
+      </div>
+      {fiche ? <VueFiche fiche={fiche} /> : <p className="text-[12.5px] text-muted-foreground">En attendant, les informations ci-dessus viennent de l'extraction.</p>}
+      {ouvert && (
+        <Modal onClose={() => !occupe && setOuvert(false)} width={760}>
+          <h2 className="mb-1 font-display text-xl font-semibold text-avisdoc-ink">Fiche logistique — {j.client}</h2>
+          <p className="mb-4 text-[13px] text-muted-foreground">{jour(j.date)} · {j.lieu}</p>
+          <FormulaireFiche
+            avisdoc
+            occupe={occupe}
+            initiale={fiche ?? { entreprise: j.client, adresse: j.lieu, salle: j.salle, acces: j.acces, contactNom: j.contactNom, contactTel: j.contactTel, contactEmail: j.contactEmail }}
+            onEnregistrer={(f) => void enregistrer(f)}
+            onAnnuler={() => setOuvert(false)}
+          />
+        </Modal>
+      )}
+    </div>
+  );
+}
 
 /** Une liste de journées, les journées regroupées (même client, même ville) sous une ligne principale. */
 export function ListeJourneesGroupees({ liste, avecDate = true }: { liste: JourneeDepistage[]; avecDate?: boolean }) {

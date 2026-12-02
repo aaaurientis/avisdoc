@@ -1,7 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import emailsData from "../data/emails.json";
 import { PageHeader } from "../../admin/components/ui";
+import { journeesRepo, type JourneeClient } from "../lib/journees";
+
+const dateFr = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 interface EmailOption { id: string; angle: string; objet: string; corps: string[] }
 interface Sequence { id: string; libelle: string; envoi: string; options: EmailOption[] }
@@ -29,6 +33,29 @@ export function Emails({ entreprise }: { entreprise: string }) {
   });
   const [copie, setCopie] = useState<string | null>(null);
   const [ouverts, setOuverts] = useState<Set<string>>(new Set());
+  const [aVenir, setAVenir] = useState<JourneeClient[] | null>(null);
+  const [journee, setJournee] = useState("");
+
+  // Date et lieu : repris des journées à venir (première sélectionnée d'office).
+  useEffect(() => {
+    journeesRepo.liste()
+      .then((d) => {
+        const js = d.journees.filter((j) => !j.passee);
+        setAVenir(js);
+        if (js[0]) choisir(js[0]);
+      })
+      .catch(() => setAVenir([]));
+  }, []);
+
+  function choisir(j: JourneeClient | undefined) {
+    setJournee(j?.cle ?? "");
+    if (!j) return;
+    setValeurs((v) => ({
+      ...v,
+      ...("{{date}}" in v ? { "{{date}}": dateFr(j.date) } : {}),
+      ...("{{lieu}}" in v ? { "{{lieu}}": [j.salle, j.lieu].filter(Boolean).join(", ") } : {}),
+    }));
+  }
 
   const lien = valeurs["{{lien}}"] || "";
 
@@ -80,6 +107,23 @@ export function Emails({ entreprise }: { entreprise: string }) {
 
       {/* Champs à substituer (partagés par tous les e-mails) */}
       <div className="mb-6 rounded-xl border border-border bg-card p-4">
+        <label className="mb-3 block text-sm">
+          <span className="text-muted-foreground">Journée (renseigne la date et le lieu)</span>
+          <select
+            value={journee}
+            onChange={(e) => choisir(aVenir?.find((j) => j.cle === e.target.value))}
+            disabled={!aVenir?.length}
+            className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-avisdoc-teal disabled:opacity-60"
+          >
+            {aVenir === null && <option value="">Chargement des journées…</option>}
+            {aVenir?.length === 0 && <option value="">Aucune journée à venir — saisissez la date et le lieu</option>}
+            {aVenir?.map((j) => (
+              <option key={j.cle} value={j.cle}>
+                {dateFr(j.date)}{j.lieu ? ` · ${j.lieu}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {tokens.map((t) => (
             <label key={t} className="block text-sm">
