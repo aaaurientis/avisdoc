@@ -264,7 +264,7 @@ function PreparationCarte({ journees }: { journees: JourneeDepistage[] }) {
 function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Plage }) {
   const [vue, setVue] = useState<"contrat" | "client">("contrat");
   const parContrat = useMemo(() => contrats(journees), [journees]);
-  const { typologieDe } = useRegles();
+  const { typologieDe, rapprochementDe } = useRegles();
   const { index, statut } = useExpertisesStats();
   /**
    * Patients nécessitant un suivi : avis qui conseillent une consultation ou une exérèse, sur les avis
@@ -347,7 +347,17 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
                 <td className="px-5 py-2.5">
                   <div className="font-semibold text-avisdoc-ink">{c.client || "(sans client)"}</div>
                   <div className="text-[11.5px] text-muted-foreground">
-                    {vue === "contrat" ? (c.devis || "sans n° de devis") : `${c.nbDevis} contrat${c.nbDevis > 1 ? "s" : ""}`} · {typologieDe(c.client)?.nom ?? "règle par défaut"}
+                    {vue === "contrat" ? (c.devis || "sans n° de devis") : `${c.nbDevis} contrat${c.nbDevis > 1 ? "s" : ""}`} ·{" "}
+                    {rapprochementDe(c.client) ? (
+                      <span title={`Client Qonto : ${rapprochementDe(c.client)!.affectation.nom_qonto}`}>
+                        {typologieDe(c.client)?.nom ?? "règle par défaut"}
+                        {rapprochementDe(c.client)!.par === "approche" && ` (nom proche : ${rapprochementDe(c.client)!.affectation.nom_qonto})`}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-amber-700" title="Aucun client Qonto rapproché : la typologie par défaut s'applique. À rattacher dans Admin › Typologies de clients.">
+                        non rapproché de Qonto · {typologieDe(c.client)?.nom ?? "règle par défaut"} par défaut
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-right text-avisdoc-ink">{c.commandees ?? "—"}</td>
