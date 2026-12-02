@@ -255,3 +255,20 @@ describe("journées historiques (avant la plateforme)", () => {
     expect(ajouterHistorique(ex.journees, [])).toBe(ex.journees);
   });
 });
+
+describe("expertises des journées historiques", () => {
+  it("rattachées par leurs identifiants, sans toucher aux journées de l'export", async () => {
+    const { ajouterHistorique, lireExtraction } = await import("./journees");
+    const { cleJournee, indexerHistorique, parJournee } = await import("./expertises");
+    const e = (id: string, extra: Record<string, unknown> = {}) => ({ id, envoi: "2025-11-07 10:00", date: "", lieu: "", numero: null, requerant: "x", requis: "Dr X", ...extra } as any);
+    const expertises = [e("a"), e("b"), e("c"), e("p", { date: "2026-03-12", lieu: "Salle, 35000 Rennes", numero: 1 })];
+    const ex = lireExtraction("Client;Date événement;Lieu;Numéro journée;Requérant\nVIABEEZ;12/03/2026;Salle, 35000 Rennes;1;A B\n");
+    const l = ajouterHistorique(ex.journees, [
+      { date: "2025-11-07", client: "GROUPAMA", lieu: "MOULINS ENGILBERT", code_postal: "58290", requerant_nom: "GAMET", requerant_prenom: "Euphrasie", requis: "Dr X", expertises_ids: ["a", "b"] },
+      { date: "2025-11-07", client: "GROUPAMA", lieu: "MOULINS ENGILBERT", code_postal: "58290", requerant_nom: "DUSSOLIER", requerant_prenom: "Nicole", requis: "Dr X", expertises_ids: ["c", "inconnu"] },
+    ]);
+    const index = indexerHistorique(parJournee(expertises), expertises, l);
+    expect(l.map((j) => (index.get(cleJournee(j)) ?? []).map((x) => x.id))).toEqual([["p"], ["a", "b"], ["c"]]);
+    expect(cleJournee(l[1])).not.toBe(cleJournee(l[2]));
+  });
+});
