@@ -2,7 +2,7 @@
 // (utilisateurs, connexions, documents, journées), et la fiche de gestion d'un espace.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, Card, Modal, PageHeader } from "../components/ui";
 import { confirmer } from "../components/Confirmation";
@@ -42,13 +42,30 @@ export default function EspacesClients() {
   const [creation, setCreation] = useState(false);
   const [nom, setNom] = useState("");
   const [busy, setBusy] = useState(false);
+  const [existants, setExistants] = useState<{ id: string; nom: string; affaireId: string | null; secteur: string }[] | null>(null);
+  const [choix, setChoix] = useState<string | null>(null);
+
+  const ouvrirCreation = () => {
+    setNom("");
+    setChoix(null);
+    setCreation(true);
+    if (!existants) {
+      espacesRepo.clientsExistants()
+        .then(setExistants)
+        .catch((e) => { setExistants([]); toast.error(e instanceof Error ? e.message : "Liste des clients indisponible."); });
+    }
+  };
+  // Un client a déjà un espace si son affaire en porte un, ou si un espace porte son nom.
+  const aDejaUnEspace = (c: { nom: string; affaireId: string | null }) =>
+    items.some((e) => e.id === c.affaireId || e.company.trim().toLowerCase() === c.nom.trim().toLowerCase());
   const navigate = useNavigate();
 
   const creer = async () => {
-    if (!nom.trim()) return;
+    const client = existants?.find((c) => c.id === choix);
+    if (!client) return;
     setBusy(true);
     try {
-      const id = await espacesRepo.creer(nom);
+      const id = await espacesRepo.creer(client.nom);
       toast.success("Espace créé : ajoutez le logo, le domaine et les utilisateurs.");
       navigate(`/espace-clients/${id}`);
     } catch (e) {
@@ -83,7 +100,7 @@ export default function EspacesClients() {
             <a href={CLIENT_APP_URL} target="_blank" rel="noopener noreferrer" className={BOUTON_SITE}>
               <ExternalLink className="size-4" /> Ouvrir client.avisdoc.fr
             </a>
-            <button type="button" onClick={() => { setNom(""); setCreation(true); }} className={BOUTON_PRINCIPAL}>
+            <button type="button" onClick={ouvrirCreation} className={BOUTON_PRINCIPAL}>
               <Plus className="size-4" /> Créer un espace
             </button>
           </div>
@@ -178,28 +195,71 @@ export default function EspacesClients() {
       </Card>
 
       {creation && (
-        <Modal onClose={() => setCreation(false)}>
+        <Modal onClose={() => setCreation(false)} width={560}>
           <h2 className="mb-4 font-display text-xl font-semibold text-avisdoc-ink">Créer un espace client</h2>
           <form
             onSubmit={(e) => { e.preventDefault(); void creer(); }}
             className="flex flex-col gap-4"
           >
             <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-avisdoc-ink">
-              Nom du client
-              <input
-                autoFocus
-                value={nom}
-                onChange={(e) => setNom(e.target.value)}
-                placeholder="Ex. Mairie de Lyon"
-                className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-[14px] font-normal outline-none focus:border-avisdoc-teal"
-              />
+              Client
+              <span className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  autoFocus
+                  value={nom}
+                  onChange={(e) => setNom(e.target.value)}
+                  placeholder="Rechercher dans les clients existants…"
+                  className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3.5 text-[14px] font-normal outline-none focus:border-avisdoc-teal"
+                />
+              </span>
             </label>
+            <div role="listbox" aria-label="Clients existants" className="-mt-2 max-h-72 overflow-y-auto rounded-xl border border-border">
+              {existants === null ? (
+                <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">Chargement des clients…</p>
+              ) : (() => {
+                const t = nom.trim().toLowerCase();
+                const liste = existants.filter((c) => !t || c.nom.toLowerCase().includes(t));
+                if (liste.length === 0) {
+                  return <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">Aucun client trouvé dans le fichier client.</p>;
+                }
+                return liste.map((c) => {
+                  const deja = aDejaUnEspace(c);
+                  const choisi = choix === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="option"
+                      aria-selected={choisi}
+                      disabled={deja}
+                      onClick={() => setChoix(c.id)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5 text-left text-[13.5px] last:border-b-0",
+                        choisi ? "bg-avisdoc-teal-soft font-semibold text-avisdoc-ink" : "hover:bg-muted",
+                        deja && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                      )}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate">{c.nom}</span>
+                        {c.secteur && <span className="block truncate text-[12px] font-normal text-muted-foreground">{c.secteur}</span>}
+                      </span>
+                      {deja ? (
+                        <span className="shrink-0 text-[11.5px] text-muted-foreground">Espace existant</span>
+                      ) : choisi ? (
+                        <Check className="size-4 shrink-0 text-avisdoc-teal" />
+                      ) : null}
+                    </button>
+                  );
+                });
+              })()}
+            </div>
             <p className="text-[12.5px] text-muted-foreground">
               L'espace est indépendant du CRM. Vous ajouterez ensuite le logo, le domaine e-mail et les utilisateurs à inviter.
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCreation(false)} className={BOUTON_SITE}>Annuler</button>
-              <button type="submit" disabled={busy || !nom.trim()} className={BOUTON_PRINCIPAL}>
+              <button type="submit" disabled={busy || !choix} className={BOUTON_PRINCIPAL}>
                 {busy ? "Création…" : "Créer l'espace"}
               </button>
             </div>

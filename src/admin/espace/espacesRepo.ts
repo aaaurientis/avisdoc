@@ -103,6 +103,14 @@ export const espacesRepo = {
     return id;
   },
 
+  /** Clients existants (Fichier client des CRM), pour choisir à qui ouvrir un espace. */
+  async clientsExistants(): Promise<{ id: string; nom: string; affaireId: string | null; secteur: string }[]> {
+    const { data, error } = await sb.from("admin_accounts")
+      .select("id, name, client_id, sector").is("deleted_at", null).order("name");
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((a) => ({ id: a.id, nom: a.name ?? "", affaireId: a.client_id ?? null, secteur: a.sector ?? "" }));
+  },
+
   async renommer(id: string, nom: string): Promise<void> {
     const { error } = await sb.from("admin_clients").update({ company: nom.trim() }).eq("id", id);
     if (error) throw error;
