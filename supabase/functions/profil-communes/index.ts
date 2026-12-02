@@ -6,6 +6,8 @@
 //                           des 15 ans ou plus (INSEE Melodi, recensement DS_RP_POPULATION_COMP)
 //                           et leur niveau de vie médian (Filosofi, DS_FILOSOFI_CC), puis remplace
 //                           ses lignes dans admin_communes_profil (migration 0108).
+//   departements          → contours simplifiés des départements (Etalab, à défaut france-geojson) :
+//                           le fond de la carte, y compris là où les communes ne sont pas chargées.
 //
 // Réservé à l'équipe AvisDoc. Données publiques (INSEE, Licence Ouverte ; geo.api.gouv.fr).
 // L'API Melodi est limitée à 30 appels par minute : appels espacés de 2,2 s, refus (429) réessayés.
@@ -92,6 +94,42 @@ async function revenus(codes: string[]) {
   return { annee: null, revenus: new Map<string, number>() };
 }
 
+/** GeoJSON d'une URL, décompressé s'il est servi en .gz. */
+async function lireGeojson(url: string): Promise<any> {
+  if (!url.endsWith(".gz")) return await lireJson(url);
+  const r = await fetch(url);
+  if (!r.ok || !r.body) throw new Error(`${new URL(url).host} : HTTP ${r.status}`);
+  return JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text());
+}
+
+/** Sources des contours des départements, essayées dans l'ordre. */
+const SOURCES_DEPARTEMENTS = [
+  ...["2025", "2024"].flatMap((a) => [
+    `https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/${a}/geojson/departements-1000m.geojson`,
+    `https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/${a}/geojson/departements-1000m.geojson.gz`,
+  ]),
+  "https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements-version-simplifiee.geojson",
+];
+
+/** Contours simplifiés des départements (fond de carte). */
+async function contoursDepartements(): Promise<{ code: string; nom: string; contour: string | null }[]> {
+  let derniere: unknown = null;
+  for (const url of SOURCES_DEPARTEMENTS) {
+    try {
+      const geo = await lireGeojson(url);
+      const out = (geo.features ?? []).map((f: any) => ({
+        code: String(f.properties?.code ?? ""),
+        nom: String(f.properties?.nom ?? ""),
+        contour: contourEncode(f.geometry, 0.003),
+      }));
+      if (out.length >= 90) return out;
+    } catch (e) {
+      derniere = e;
+    }
+  }
+  throw derniere ?? new Error("Contours des départements introuvables.");
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
@@ -105,6 +143,7 @@ serve(async (req) => {
     if (equipe !== true) return json({ error: "Réservé à l'équipe AvisDoc." }, 403);
 
     const body = await req.json().catch(() => ({}));
+    if (body.action === "departements") return json({ ok: true, departements: await contoursDepartements() });
     if (body.action !== "departement") return json({ error: "action inconnue" }, 400);
     const code = String(body.code ?? "").toUpperCase();
     if (!estDepartement(code)) return json({ error: `Département inconnu : ${code}` }, 400);

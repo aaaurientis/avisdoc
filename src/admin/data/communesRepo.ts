@@ -118,3 +118,32 @@ function versCommune(r: any): Commune {
     anneaux: decoderContour(r.contour),
   };
 }
+
+export interface Departement {
+  code: string;
+  nom: string;
+  anneaux: Commune["anneaux"];
+}
+
+const CLE_DEPARTEMENTS = "avisdoc.contours-departements.v1";
+
+/** Contours des départements (fond de carte) : gardés dans le navigateur. */
+export async function contoursDepartements(): Promise<Departement[]> {
+  let brut: { code: string; nom: string; contour: string | null }[] | null = null;
+  try {
+    brut = JSON.parse(localStorage.getItem(CLE_DEPARTEMENTS) ?? "null");
+  } catch {
+    brut = null;
+  }
+  if (!brut?.length) {
+    const { data, error } = await sb.functions.invoke("profil-communes", { body: { action: "departements" } });
+    if (error) throw new Error(await messageErreurFonction(error));
+    brut = (data as { departements?: typeof brut })?.departements ?? [];
+    try {
+      if (brut.length) localStorage.setItem(CLE_DEPARTEMENTS, JSON.stringify(brut));
+    } catch {
+      /* stockage plein : relu la prochaine fois */
+    }
+  }
+  return brut.map((d) => ({ code: d.code, nom: d.nom, anneaux: decoderContour(d.contour) }));
+}

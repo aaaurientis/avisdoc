@@ -16,7 +16,7 @@ import { affichageStats } from "../../lib/masquage";
 import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
-import { chargerFrance, toutesLesCommunes } from "../../data/communesRepo";
+import { chargerFrance, contoursDepartements, toutesLesCommunes, type Departement } from "../../data/communesRepo";
 import { NB_DEPARTEMENTS, tousLesLieux } from "../../data/rppsDermatosRepo";
 import CarteCommunes from "./CarteCommunes";
 import { cn } from "@/lib/utils";
@@ -87,6 +87,7 @@ function Contenu() {
   const [erreurCommunes, setErreurCommunes] = useState("");
   const [dermatos, setDermatos] = useState<{ lat: number; lng: number }[]>([]);
   const [chargement, setChargement] = useState<{ fait: number; total: number; nom: string } | null>(null);
+  const [departements, setDepartements] = useState<Departement[]>([]);
   const lireCommunes = (forcer = false) =>
     toutesLesCommunes(forcer)
       .then((c) => {
@@ -96,6 +97,9 @@ function Contenu() {
       .catch((e) => setErreurCommunes((e as Error).message));
   useEffect(() => {
     lireCommunes();
+    contoursDepartements()
+      .then(setDepartements)
+      .catch(() => setDepartements([]));
     tousLesLieux()
       .then((l) => setDermatos(l.filter((d) => d.lat !== null && d.lng !== null) as { lat: number; lng: number }[]))
       .catch(() => setDermatos([]));
@@ -270,6 +274,7 @@ function Contenu() {
             communes={communes}
             extrapolation={extrapolation}
             lieux={donnees.lieux}
+            departements={departements}
             chargement={chargement}
             erreur={erreurCommunes}
             charger={chargerCommunes}
@@ -319,6 +324,7 @@ function CarteRisque({
   communes,
   extrapolation,
   lieux,
+  departements,
   chargement,
   erreur,
   charger,
@@ -326,6 +332,7 @@ function CarteRisque({
   communes: Commune[] | null;
   extrapolation: Extrapolation | null;
   lieux: { lat: number; lng: number }[];
+  departements: Departement[];
   chargement: { fait: number; total: number; nom: string } | null;
   erreur: string;
   charger: (tous: boolean) => void;
@@ -449,7 +456,7 @@ function CarteRisque({
       <Card className="mb-6 overflow-hidden">
         {enTete}
         {extrapolation ? (
-          <CarteCommunes communes={communes} couleur={couleur} infobulle={infobulle} points={lieux} />
+          <CarteCommunes communes={communes} couleur={couleur} infobulle={infobulle} points={lieux} departements={departements} />
         ) : (
           <p className="p-5 text-sm text-muted-foreground">Aucun avis rattaché à une commune sur cette période.</p>
         )}
