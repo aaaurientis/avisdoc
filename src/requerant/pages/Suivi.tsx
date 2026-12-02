@@ -6,6 +6,7 @@ import { portalRepo, type MonDossier } from "../lib/repo";
 import type { PieceType, ReqInscription, ReqPiece } from "../../admin/req/types";
 import { PIECE_TYPE_LABEL } from "../../admin/req/types";
 import { formationEnLigne } from "../../../supabase/functions/_shared/formation-contenu";
+import { anneesOrdre } from "../../../supabase/functions/_shared/ordre";
 import { cn } from "@/lib/utils";
 import InfosForm from "./InfosForm";
 import Uploader from "../components/Uploader";
@@ -33,8 +34,7 @@ function etapesFaites(i: ReqInscription): boolean[] {
   return [dossier, formation, quiz, actif, i.etat === "active"];
 }
 const DOCS: PieceType[] = ["identite", "rcp", "urssaf", "ordre"];
-const ANNEE_MAX = new Date().getFullYear();
-const anneeValide = (s: string) => { const n = Number(s); return Number.isInteger(n) && n >= 1950 && n <= ANNEE_MAX; };
+const ANNEE_EN_COURS = new Date().getFullYear();
 
 // Une ligne par document : statut clair + dépôt quand c'est au requérant d'agir.
 function DocLigne({ type, piece, busy, onFile }: {
@@ -44,14 +44,14 @@ function DocLigne({ type, piece, busy, onFile }: {
   onFile: (f: File, anneeInscription?: number) => void;
 }) {
   const etat = piece?.etat;
-  // Preuve d'inscription à l'Ordre : l'année est demandée avant le dépôt du fichier.
-  const [annee, setAnnee] = useState(piece?.anneeInscription ? String(piece.anneeInscription) : "");
+  // Attestation annuelle d'inscription à l'Ordre : année de l'attestation (année en cours par défaut).
+  const [annee, setAnnee] = useState(ANNEE_EN_COURS);
   const ordre = type === "ordre";
   if (etat === "validee") {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13.5px] font-semibold text-emerald-700">
         <Check className="size-4 shrink-0" /> {PIECE_TYPE_LABEL[type]} — validée
-        {ordre && piece?.anneeInscription ? <span className="font-normal">(inscription en {piece.anneeInscription})</span> : null}
+        {ordre && piece?.anneeInscription ? <span className="font-normal">(année {piece.anneeInscription})</span> : null}
       </div>
     );
   }
@@ -67,34 +67,28 @@ function DocLigne({ type, piece, busy, onFile }: {
         {expiree && <span className="text-avisdoc-coral"> — expirée, à renouveler</span>}
         {depose && (
           <span className="text-[12px] font-normal text-muted-foreground">
-            — déposé{ordre && piece?.anneeInscription ? ` (inscription en ${piece.anneeInscription})` : ""}
+            — déposé{ordre && piece?.anneeInscription ? ` (année ${piece.anneeInscription})` : ""}
           </span>
         )}
       </div>
       {refus && piece?.motif && <div className="text-[12px] text-avisdoc-coral">{piece.motif}</div>}
       {ordre && (
-        <Champ label="Année d'inscription à l'Ordre" vide={!!annee && !anneeValide(annee)} className="max-w-[220px]">
-          <input
-            className={inputCls}
-            type="number"
-            inputMode="numeric"
-            min={1950}
-            max={ANNEE_MAX}
-            placeholder={`ex. ${ANNEE_MAX - 5}`}
-            value={annee}
-            onChange={(e) => setAnnee(e.target.value)}
-          />
-        </Champ>
+        <>
+          <p className="text-[12.5px] text-muted-foreground">
+            L'attestation de l'année (renouvelée chaque année avec votre cotisation), téléchargeable depuis votre espace Ordre.
+          </p>
+          <Champ label="Année de l'attestation" className="max-w-[220px]">
+            <select className={inputCls} value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
+              {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </Champ>
+        </>
       )}
-      {ordre && !anneeValide(annee) ? (
-        <p className="text-[12px] text-muted-foreground">Indiquez l'année d'inscription pour pouvoir déposer la pièce.</p>
-      ) : (
-        <Uploader
-          label={refus || expiree || depose ? "Remplacer" : "Déposer"}
-          busy={busy}
-          onFile={(f) => onFile(f, ordre ? Number(annee) : undefined)}
-        />
-      )}
+      <Uploader
+        label={refus || expiree || depose ? "Remplacer" : "Déposer"}
+        busy={busy}
+        onFile={(f) => onFile(f, ordre ? annee : undefined)}
+      />
     </div>
   );
 }
@@ -241,7 +235,7 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
             </div>
           )}
           {i.etat === "suspendue" && <div className="mb-4"><RcpForm i={i} onSaved={() => void recharger()} /></div>}
-          <Documents pieces={pieces} busy={busy} onDeposer={(t, f) => void envoyer(() => portalRepo.deposerPiece(t, f))} />
+          <Documents pieces={pieces} busy={busy} onDeposer={(t, f, annee) => void envoyer(() => portalRepo.deposerPiece(t, f, annee))} />
         </div>
       )}
 
@@ -307,7 +301,6 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
                   <DocLigne type="rcp" piece={derniere("rcp")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("rcp", f))} />
                   <DocLigne type="urssaf" piece={derniere("urssaf")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("urssaf", f))} />
                   <DocLigne
-                    key={`ordre-${derniere("ordre")?.id ?? "aucune"}`}
                     type="ordre"
                     piece={derniere("ordre")}
                     busy={busy}

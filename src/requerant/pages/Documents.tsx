@@ -1,18 +1,36 @@
-// Onglet « Mes documents » : validité de l'assurance RCP et de l'attestation URSSAF, et dépôt
+// Onglet « Mes documents » : validité de l'assurance RCP, de l'attestation URSSAF et de
+// l'attestation annuelle d'inscription à l'Ordre (31 décembre), et dépôt
 // d'une version à jour dès qu'un document expire (ou expire dans moins de 30 jours).
 // La pièce d'identité n'y figure pas : elle n'est pas conservée après contrôle (RGPD).
 
+import { useState } from "react";
 import { AlertTriangle, Check, Clock } from "lucide-react";
 import type { ReqPiece } from "../../admin/req/types";
 import { PIECE_TYPE_LABEL } from "../../admin/req/types";
 import { frDate } from "../../admin/lib/format";
 import { cn } from "@/lib/utils";
 import Uploader from "../components/Uploader";
+import { Champ, inputCls } from "../components/Formulaire";
+import { anneesOrdre } from "../../../supabase/functions/_shared/ordre";
+
+type TypeSuivi = "rcp" | "urssaf" | "ordre";
 
 const SEUIL = 30;
 const joursAvant = (iso: string) => Math.round((new Date(`${iso}T12:00:00`).getTime() - Date.now()) / 86_400_000);
 
-function Ligne({ type, piece, busy, onFile }: { type: "rcp" | "urssaf"; piece?: ReqPiece; busy: boolean; onFile: (f: File) => void }) {
+function Ligne({ type, piece, busy, onFile }: {
+  type: TypeSuivi;
+  piece?: ReqPiece;
+  busy: boolean;
+  onFile: (f: File, anneeInscription?: number) => void;
+}) {
+  const ordre = type === "ordre";
+  // Renouvellement de l'Ordre : par défaut l'année qui suit celle de la dernière attestation.
+  const [annee, setAnnee] = useState(() => {
+    const choix = anneesOrdre();
+    const suivante = (piece?.anneeInscription ?? 0) + 1;
+    return choix.includes(suivante) ? suivante : choix[1];
+  });
   const j = piece?.dateFin ? joursAvant(piece.dateFin) : null;
   const expiree = piece?.etat === "expiree" || (j != null && j < 0);
   const bientot = !expiree && piece?.etat === "validee" && j != null && j <= SEUIL;
@@ -32,7 +50,10 @@ function Ligne({ type, piece, busy, onFile }: { type: "rcp" | "urssaf"; piece?: 
           <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
         )}
         <div className="flex-1">
-          <div className="text-[14px] font-semibold text-avisdoc-ink">{PIECE_TYPE_LABEL[type]}</div>
+          <div className="text-[14px] font-semibold text-avisdoc-ink">
+            {PIECE_TYPE_LABEL[type]}
+            {ordre && piece?.anneeInscription && !manquante ? <span className="font-normal text-muted-foreground"> · {piece.anneeInscription}</span> : null}
+          </div>
           <div className={cn("text-[13px]", expiree || refusee ? "text-avisdoc-coral" : bientot ? "text-amber-700" : "text-muted-foreground")}>
             {manquante
               ? "À déposer"
@@ -51,8 +72,15 @@ function Ligne({ type, piece, busy, onFile }: { type: "rcp" | "urssaf"; piece?: 
         </div>
       </div>
       {aDeposer && (
-        <div className="mt-3">
-          <Uploader label="Déposer" busy={busy} onFile={onFile} />
+        <div className="mt-3 flex flex-col gap-2">
+          {ordre && (
+            <Champ label="Année de l'attestation" className="max-w-[220px]">
+              <select className={inputCls} value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
+                {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </Champ>
+          )}
+          <Uploader label="Déposer" busy={busy} onFile={(f) => onFile(f, ordre ? annee : undefined)} />
         </div>
       )}
     </div>
@@ -66,25 +94,23 @@ export default function Documents({
 }: {
   pieces: ReqPiece[];
   busy: boolean;
-  onDeposer: (type: "rcp" | "urssaf", f: File) => void;
+  onDeposer: (type: TypeSuivi, f: File, anneeInscription?: number) => void;
 }) {
   const derniere = (t: ReqPiece["type"]) => pieces.find((p) => p.type === t); // triées version desc
-  const ordre = derniere("ordre");
   return (
     <div className="flex flex-col gap-3">
-      <Ligne type="rcp" piece={derniere("rcp")} busy={busy} onFile={(f) => onDeposer("rcp", f)} />
-      <Ligne type="urssaf" piece={derniere("urssaf")} busy={busy} onFile={(f) => onDeposer("urssaf", f)} />
-      {ordre && ordre.etat === "validee" && (
-        <div className="flex items-start gap-2 rounded-2xl border border-border bg-card p-4 shadow-soft">
-          <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-          <div>
-            <div className="text-[14px] font-semibold text-avisdoc-ink">{PIECE_TYPE_LABEL.ordre}</div>
-            <div className="text-[13px] text-muted-foreground">
-              Enregistrée{ordre.anneeInscription ? ` — inscription en ${ordre.anneeInscription}` : ""}
-            </div>
-          </div>
-        </div>
-      )}
+      {(["rcp", "urssaf", "ordre"] as const).map((t) => {
+        const piece = derniere(t);
+        return (
+          <Ligne
+            key={`${t}-${piece?.id ?? "aucune"}`}
+            type={t}
+            piece={piece}
+            busy={busy}
+            onFile={(f, annee) => onDeposer(t, f, annee)}
+          />
+        );
+      })}
       <p className="text-[12px] text-muted-foreground">
         Un e-mail vous prévient 30 jours avant l'expiration d'un document, puis s'il expire. La pièce d'identité n'est pas conservée après contrôle.
       </p>

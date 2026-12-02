@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { anneeOrdreValide, finOrdre } from "../_shared/ordre.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -77,10 +78,11 @@ serve(async (req) => {
       maj.date_fin = fin.toISOString().slice(0, 10);
     } else if (piece.type === "ordre") {
       const annee = Number(body.anneeInscription ?? piece.annee_inscription);
-      if (!(Number.isInteger(annee) && annee >= 1950 && annee <= new Date().getFullYear())) {
-        return json({ error: "Année d'inscription à l'Ordre requise." }, 400);
+      if (!anneeOrdreValide(annee)) {
+        return json({ error: "Année de l'attestation d'inscription à l'Ordre requise." }, 400);
       }
       maj.annee_inscription = annee;
+      maj.date_fin = finOrdre(annee);
     }
   }
   // Pièce d'identité (RGPD) : le fichier n'est pas conservé. Une fois contrôlée — validée

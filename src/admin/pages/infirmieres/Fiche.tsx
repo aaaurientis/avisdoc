@@ -20,6 +20,7 @@ import { DEROULEMENT_LABEL } from "../../../../supabase/functions/_shared/compte
 import ActionModal, { type ActionMotif } from "./ActionModal";
 import { actionsPossibles, ETATS_TERMINAUX } from "../../req/types";
 import { cn } from "@/lib/utils";
+import { anneesOrdre } from "../../../../supabase/functions/_shared/ordre";
 
 function Ligne({ k, v }: { k: string; v: ReactNode }) {
   return (
@@ -51,9 +52,9 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
   // Pièce d'identité : pas de RPPS (absent d'une CNI) — on vérifie nom + naissance.
   const [ident, setIdent] = useState({ nomOk: false, naissanceOk: false, lieuOk: false });
   // Ordre : année déclarée par le requérant, à confirmer (ou corriger) sur la pièce.
-  const [ordre, setOrdre] = useState({ annee: piece.anneeInscription ? String(piece.anneeInscription) : "", nomOk: false });
-  const anneeOrdre = Number(ordre.annee);
-  const anneeOrdreOk = Number.isInteger(anneeOrdre) && anneeOrdre >= 1950 && anneeOrdre <= new Date().getFullYear();
+  const [ordre, setOrdre] = useState({ annee: piece.anneeInscription ?? new Date().getFullYear(), nomOk: false });
+  const anneeOrdre = ordre.annee;
+  const anneeOrdreOk = anneesOrdre().includes(anneeOrdre);
   const [motif, setMotif] = useState<MotifRefus | "">("");
   const [autre, setAutre] = useState("");
 
@@ -173,10 +174,12 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
               {piece.type === "ordre" && (
                 <>
                   <label className="text-[12px] font-semibold text-muted-foreground">
-                    Année d'inscription à l'Ordre
-                    <input type="number" inputMode="numeric" min={1950} max={new Date().getFullYear()} className="hub-input mt-0.5 w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal" value={ordre.annee} onChange={(e) => setOrdre((s) => ({ ...s, annee: e.target.value }))} />
+                    Année de l'attestation
+                    <select className="hub-input mt-0.5 w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal" value={ordre.annee} onChange={(e) => setOrdre((s) => ({ ...s, annee: Number(e.target.value) }))}>
+                      {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
+                    </select>
                   </label>
-                  <p className="mt-1 text-[12px] text-muted-foreground">Déclarée par le requérant — corrigez-la si la pièce indique une autre année.</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Déclarée par le requérant — corrigez-la si l'attestation porte une autre année. Valable jusqu'au 31/12.</p>
                   <div className="mt-2 border-t border-border pt-2">
                     <Case on={ordre.nomOk} set={(v) => setOrdre((s) => ({ ...s, nomOk: v }))}>
                       Nomme le requérant — <span className="font-semibold">{ins.prenom} {ins.nom}</span>
@@ -238,17 +241,14 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
   );
 }
 
-/** L'équipe ajoute une pièce au dossier : RCP, URSSAF, ou preuve d'inscription à l'Ordre (avec l'année). */
+/** L'équipe ajoute une pièce au dossier : RCP, URSSAF, ou attestation annuelle d'inscription à l'Ordre (avec l'année). */
 function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: () => void }) {
   const [type, setType] = useState<"ordre" | "rcp" | "urssaf">("ordre");
-  const [annee, setAnnee] = useState("");
+  const [annee, setAnnee] = useState(new Date().getFullYear());
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const anneeMax = new Date().getFullYear();
-  const anneeNum = Number(annee);
-  const anneeOk = Number.isInteger(anneeNum) && anneeNum >= 1950 && anneeNum <= anneeMax;
-  const pret = !!file && (type !== "ordre" || anneeOk);
+  const pret = !!file;
 
   const envoyer = async () => {
     if (!file) return;
@@ -258,10 +258,9 @@ function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: 
     }
     setBusy(true);
     try {
-      await reqRepo.deposerPieceEquipe({ inscriptionId, type, file, anneeInscription: type === "ordre" ? anneeNum : undefined });
-      toast.success(type === "ordre" ? "Preuve d'inscription à l'Ordre enregistrée." : "Pièce déposée — à contrôler.");
+      await reqRepo.deposerPieceEquipe({ inscriptionId, type, file, anneeInscription: type === "ordre" ? annee : undefined });
+      toast.success(type === "ordre" ? "Attestation d'inscription à l'Ordre enregistrée." : "Pièce déposée — à contrôler.");
       setFile(null);
-      setAnnee("");
       if (fileRef.current) fileRef.current.value = "";
       onDone();
     } catch (e) {
@@ -285,17 +284,10 @@ function AjoutPiece({ inscriptionId, onDone }: { inscriptionId: string; onDone: 
       </label>
       {type === "ordre" && (
         <label className="flex flex-col text-[12px] font-semibold text-muted-foreground">
-          Année d'inscription
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1950}
-            max={anneeMax}
-            placeholder="ex. 2015"
-            value={annee}
-            onChange={(e) => setAnnee(e.target.value)}
-            className={cn(champ, "mt-0.5 w-28")}
-          />
+          Année de l'attestation
+          <select value={annee} onChange={(e) => setAnnee(Number(e.target.value))} className={cn(champ, "mt-0.5 w-28")}>
+            {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
         </label>
       )}
       <input ref={fileRef} type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="max-w-[260px] text-[12.5px]" />
@@ -696,7 +688,7 @@ export default function Fiche() {
                   </Badge>
                   <span className="text-[12px] text-muted-foreground">
                     {p.type === "ordre" && p.anneeInscription
-                      ? `inscrit(e) en ${p.anneeInscription}`
+                      ? `attestation ${p.anneeInscription}`
                       : p.dateFin ? `échéance ${frDate(p.dateFin)}` : p.dateEmission ? `émise le ${frDate(p.dateEmission)}` : ""}
                   </span>
                   {p.motif && <span className="text-[12px] text-avisdoc-coral">{MOTIF_LABEL[p.motif as MotifRefus] ?? p.motif}</span>}

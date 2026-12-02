@@ -1,10 +1,11 @@
-// Edge Function : l'infirmière dépose une pièce (RCP, URSSAF ou preuve d'inscription
-// à l'Ordre, avec l'année d'inscription). Crée une
+// Edge Function : l'infirmière dépose une pièce (RCP, URSSAF ou attestation annuelle
+// d'inscription à l'Ordre, avec son année : valable jusqu'au 31 décembre). Crée une
 // nouvelle version et renvoie une URL d'upload signée (bucket privé req-pieces).
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { anneeOrdreValide, finOrdre } from "../_shared/ordre.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -37,8 +38,8 @@ serve(async (req) => {
     return json({ error: "type invalide (rcp|urssaf|ordre)." }, 400);
   }
   const annee = Number(anneeInscription);
-  if (type === "ordre" && !(Number.isInteger(annee) && annee >= 1950 && annee <= new Date().getFullYear())) {
-    return json({ error: "Année d'inscription à l'Ordre invalide." }, 400);
+  if (type === "ordre" && !anneeOrdreValide(annee)) {
+    return json({ error: "Année de l'attestation d'inscription à l'Ordre invalide." }, 400);
   }
 
   const admin = createClient(SB_URL, SERVICE);
@@ -55,7 +56,7 @@ serve(async (req) => {
   const path = `${ins.id}/${type}/v${version}-${safeName(filename)}`;
   const { data: pieceRow, error: insErr } = await admin.from("req_pieces").insert({
     inscription_id: ins.id, type, version, etat: "deposee", storage_path: path,
-    ...(type === "ordre" ? { annee_inscription: annee } : {}),
+    ...(type === "ordre" ? { annee_inscription: annee, date_fin: finOrdre(annee) } : {}),
   }).select("id").single();
   if (insErr) return json({ error: insErr.message }, 500);
 

@@ -182,7 +182,7 @@ export const PIECE_TYPE_LABEL: Record<PieceType, string> = {
   rcp: "Responsabilité civile (RCP)",
   urssaf: "Attestation URSSAF",
   identite: "Pièce d'identité",
-  ordre: "Preuve d'inscription à l'Ordre",
+  ordre: "Attestation d'inscription à l'Ordre (annuelle)",
 };
 
 export const PIECE_ETAT_LABEL: Record<PieceEtat, string> = {
