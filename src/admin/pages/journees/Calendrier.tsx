@@ -19,10 +19,13 @@ import {
   type EtatJournee,
   type JourneeDepistage,
   blocsJournees,
+  villeDe,
 } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { requisMasque } from "../../lib/masquage";
-import { CadreJournees, Choix, ListeJourneesGroupees, boutonCls, capitale, jour } from "./commun";
+import { CadreJournees, Choix, ListeJourneesGroupees, boutonCls, capitale, jour, selectCls } from "./commun";
+import { cleLieu, useLieuxDermatos } from "./DermatosProches";
+import { cleDe, useFichesLogistiques } from "../../data/logistiqueRepo";
 import AccesDermatos from "./AccesDermatos";
 
 const JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
@@ -238,26 +241,77 @@ function premieresJournees(liste: JourneeDepistage[], n: number) {
   return liste.filter((j) => garde.has(j.groupe ?? `j${j.id}`));
 }
 
+type Tri = "date" | "client" | "ville" | "requerant" | "acces" | "etat";
+const TRIS: { cle: Tri; label: string }[] = [
+  { cle: "date", label: "Date" },
+  { cle: "client", label: "Client" },
+  { cle: "ville", label: "Ville" },
+  { cle: "requerant", label: "Requérant" },
+  { cle: "acces", label: "Accès dermatologue" },
+  { cle: "etat", label: "État" },
+];
+
+/**
+ * Trie une liste par journée regroupée (un regroupement ne se coupe pas) : la clé est celle de sa
+ * première ligne ; à clé égale, l'ordre des dates de la liste d'origine.
+ */
+function trierParBloc(liste: JourneeDepistage[], cle: (j: JourneeDepistage) => string | number): JourneeDepistage[] {
+  const blocs = blocsJournees(liste).map((b, rang) => ({ b, rang, k: cle(b.journees[0]) }));
+  blocs.sort((x, y) =>
+    (typeof x.k === "number" && typeof y.k === "number" ? x.k - y.k : String(x.k).localeCompare(String(y.k), "fr", { sensitivity: "base" })) || x.rang - y.rang,
+  );
+  return blocs.flatMap((x) => x.b.journees);
+}
+
 /** Toutes les journées : à venir d'abord (la plus proche en tête), puis les passées (la plus récente en tête). */
 function ListeJournees({ journees }: { journees: JourneeDepistage[] }) {
   const [toutVoir, setToutVoir] = useState(false);
+  const [tri, setTri] = useState<Tri>("date");
+  const { reglesDe } = useRegles();
+  const { lieux } = useLieuxDermatos();
+  const fiches = useFichesLogistiques();
   const auj = aujourdhuiISO();
-  const aVenir = journees.filter((j) => !estPassee(j, auj)).sort((a, b) => a.date.localeCompare(b.date));
-  const passees = journees.filter((j) => estPassee(j, auj)).sort((a, b) => b.date.localeCompare(a.date));
+  const ORDRE_ETAT = { "a-confirmer": 0, prete: 1, passee: 2 } as const;
+  const cle = (j: JourneeDepistage): string | number => {
+    switch (tri) {
+      case "client": return j.client;
+      case "ville": return villeDe(j.lieu) || "\uffff";
+      case "requerant": return j.requerant || "\uffff";
+      // Le plus loin d'un dermatologue d'abord ; accès inconnu en dernier.
+      case "acces": return -(lieux?.get(cleLieu(String(fiches.get(cleDe(j))?.fiche?.adresse || j.lieu || "")))?.premier_min ?? -Infinity);
+      case "etat": return ORDRE_ETAT[etatDe(j, auj, reglesDe(j))];
+      default: return 0;
+    }
+  };
+  const trier = (liste: JourneeDepistage[]) => (tri === "date" ? liste : trierParBloc(liste, cle));
+  const aVenir = trier(journees.filter((j) => !estPassee(j, auj)).sort((a, b) => a.date.localeCompare(b.date)));
+  const passees = trier(journees.filter((j) => estPassee(j, auj)).sort((a, b) => b.date.localeCompare(a.date)));
+  const selecteur = (
+    <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+      Trier par
+      <select value={tri} onChange={(e) => setTri(e.target.value as Tri)} className={selectCls} aria-label="Trier les journées">
+        {TRIS.map((t) => (
+          <option key={t.cle} value={t.cle}>{t.label}</option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <Card className="overflow-hidden">
       {aVenir.length > 0 && (
         <>
-          <div className="border-b border-border bg-background px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-5 py-3">
             <SectionLabel>À venir · {nbJournees(aVenir)}</SectionLabel>
+            {selecteur}
           </div>
           <ListeSimple liste={aVenir} />
         </>
       )}
       {passees.length > 0 && (
         <>
-          <div className="border-y border-border bg-background px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border bg-background px-5 py-3">
             <SectionLabel>Passées · {nbJournees(passees)}</SectionLabel>
+            {!aVenir.length && selecteur}
           </div>
           <ListeSimple liste={toutVoir ? passees : premieresJournees(passees, PASSEES_VISIBLES)} />
           {nbJournees(passees) > PASSEES_VISIBLES && (
