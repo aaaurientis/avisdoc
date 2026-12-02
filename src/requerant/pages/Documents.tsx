@@ -10,8 +10,11 @@ import { PIECE_TYPE_LABEL } from "../../admin/req/types";
 import { frDate } from "../../admin/lib/format";
 import { cn } from "@/lib/utils";
 import Uploader from "../components/Uploader";
-import { Champ, inputCls } from "../components/Formulaire";
+import { Champ, Select, inputCls } from "../components/Formulaire";
 import { anneesOrdre } from "../../../supabase/functions/_shared/ordre";
+import { finUrssaf, problemeDateUrssaf } from "../../../supabase/functions/_shared/urssaf";
+
+type Extra = { anneeInscription?: number; dateAttestation?: string };
 
 type TypeSuivi = "rcp" | "urssaf" | "ordre";
 
@@ -22,9 +25,12 @@ function Ligne({ type, piece, busy, onFile }: {
   type: TypeSuivi;
   piece?: ReqPiece;
   busy: boolean;
-  onFile: (f: File, anneeInscription?: number) => void;
+  onFile: (f: File, extra: Extra) => void;
 }) {
   const ordre = type === "ordre";
+  const urssaf = type === "urssaf";
+  const [dateUrssaf, setDateUrssaf] = useState("");
+  const pbUrssaf = urssaf ? problemeDateUrssaf(dateUrssaf) : null;
   // Renouvellement de l'Ordre : par défaut l'année qui suit celle de la dernière attestation.
   const [annee, setAnnee] = useState(() => {
     const choix = anneesOrdre();
@@ -75,12 +81,26 @@ function Ligne({ type, piece, busy, onFile }: {
         <div className="mt-3 flex flex-col gap-2">
           {ordre && (
             <Champ label="Année de l'attestation" className="max-w-[220px]">
-              <select className={inputCls} value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
-                {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
-              </select>
+              <Select value={annee} onChange={(v) => setAnnee(Number(v))} options={anneesOrdre().map((a) => ({ value: a, label: String(a) }))} />
             </Champ>
           )}
-          <Uploader label="Déposer" busy={busy} onFile={(f) => onFile(f, ordre ? annee : undefined)} />
+          {urssaf && (
+            <Champ label="Date de la nouvelle attestation (mise à jour)" className="max-w-[260px]">
+              <input type="date" className={inputCls} max={new Date().toISOString().slice(0, 10)} value={dateUrssaf} onChange={(e) => setDateUrssaf(e.target.value)} />
+            </Champ>
+          )}
+          {urssaf && dateUrssaf && !pbUrssaf && (
+            <p className="text-[12px] text-muted-foreground">Valable jusqu'au {frDate(finUrssaf(dateUrssaf))}.</p>
+          )}
+          {pbUrssaf ? (
+            <p className="rounded-xl bg-muted/60 px-3.5 py-2.5 text-[12.5px] text-muted-foreground">{pbUrssaf}</p>
+          ) : (
+            <Uploader
+              label="Déposer"
+              busy={busy}
+              onFile={(f) => onFile(f, ordre ? { anneeInscription: annee } : urssaf ? { dateAttestation: dateUrssaf } : {})}
+            />
+          )}
         </div>
       )}
     </div>
@@ -94,7 +114,7 @@ export default function Documents({
 }: {
   pieces: ReqPiece[];
   busy: boolean;
-  onDeposer: (type: TypeSuivi, f: File, anneeInscription?: number) => void;
+  onDeposer: (type: TypeSuivi, f: File, extra: Extra) => void;
 }) {
   const derniere = (t: ReqPiece["type"]) => pieces.find((p) => p.type === t); // triées version desc
   return (
@@ -107,7 +127,7 @@ export default function Documents({
             type={t}
             piece={piece}
             busy={busy}
-            onFile={(f, annee) => onDeposer(t, f, annee)}
+            onFile={(f, extra) => onDeposer(t, f, extra)}
           />
         );
       })}

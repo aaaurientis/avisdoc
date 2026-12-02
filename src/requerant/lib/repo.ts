@@ -6,6 +6,15 @@ import { supabase } from "./supabase";
 import type { CompteRendu } from "../../../supabase/functions/_shared/compte-rendu";
 import type { ReqContrat, ReqInscription, ReqPiece } from "../../admin/req/types";
 
+/** Message renvoyé par une Edge Function ({ error }) plutôt que l'erreur HTTP générique. */
+async function messageErreur(error: any): Promise<string> {
+  try {
+    const corps = await error?.context?.json?.();
+    if (corps?.error) return String(corps.error);
+  } catch { /* corps illisible */ }
+  return error?.message ?? "Erreur inconnue.";
+}
+
 function toInscription(r: any): ReqInscription {
   return {
     id: r.id,
@@ -191,11 +200,15 @@ export const portalRepo = {
   },
 
   /** Dépôt d'une pièce RCP/URSSAF (fichier vers une URL signée). */
-  async deposerPiece(type: "rcp" | "urssaf" | "ordre", file: File, anneeInscription?: number): Promise<void> {
+  async deposerPiece(
+    type: "rcp" | "urssaf" | "ordre",
+    file: File,
+    extra: { anneeInscription?: number; dateAttestation?: string } = {},
+  ): Promise<void> {
     const { data, error } = await supabase.functions.invoke("piece-deposer", {
-      body: { type, filename: file.name, anneeInscription },
+      body: { type, filename: file.name, ...extra },
     });
-    if (error) throw error;
+    if (error) throw new Error(await messageErreur(error));
     const up = await supabase.storage.from(data.bucket).uploadToSignedUrl(data.path, data.token, file);
     if (up.error) throw up.error;
   },
