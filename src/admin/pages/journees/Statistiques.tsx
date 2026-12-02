@@ -325,17 +325,17 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
       </div>
       <table className="w-full min-w-[1000px] text-left text-[13px]">
         <thead>
-          <tr className="text-[11.5px] text-muted-foreground">
-            <th className="min-w-[200px] px-5 py-2.5 font-semibold">{vue === "contrat" ? "Client · devis" : "Client"}</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Commandées</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Planifiées</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Passées</th>
-            <th className="w-32 px-3 py-2.5 font-semibold">Avancement</th>
-            <th className="px-3 py-2.5 font-semibold">Prochaine</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
-            <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Avis rendus ÷ journées passées">Avis / journée</th>
-            <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Patients nécessitant un suivi : consultation conseillée ou exérèse (masqué sur 20 dossiers ou moins)">Suivi nécessaire</th>
-            <th className="px-5 py-2.5 font-semibold">Rapport</th>
+          <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+            <th className="min-w-[200px] px-5 py-3 font-bold">{vue === "contrat" ? "Client · devis" : "Client"}</th>
+            <th className="px-3 py-3 text-right font-bold">Commandées</th>
+            <th className="px-3 py-3 text-right font-bold">Planifiées</th>
+            <th className="px-3 py-3 text-right font-bold">Passées</th>
+            <th className="w-32 px-3 py-3 font-bold">Avancement</th>
+            <th className="px-3 py-3 font-bold">Prochaine</th>
+            <th className="px-3 py-3 text-right font-bold">Avis</th>
+            <th className="whitespace-nowrap px-3 py-3 text-right font-bold" title="Avis rendus ÷ journées passées">Avis / journée</th>
+            <th className="whitespace-nowrap px-3 py-3 text-right font-bold" title="Patients nécessitant un suivi : consultation conseillée ou exérèse (masqué sur 20 dossiers ou moins)">Suivi nécessaire</th>
+            <th className="px-5 py-3 font-bold">Rapport</th>
           </tr>
         </thead>
         <tbody>
@@ -343,7 +343,7 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
             const base = c.commandees ?? c.planifiees;
             const avis = avisDe(c.client, c.devis);
             return (
-              <tr key={`${c.client}|${c.devis ?? "*"}`} className="border-t border-border">
+              <tr key={`${c.client}|${c.devis ?? "*"}`} className="border-t border-border/60">
                 <td className="px-5 py-2.5">
                   <div className="font-semibold text-avisdoc-ink">{c.client || "(sans client)"}</div>
                   <div className="text-[11.5px] text-muted-foreground">

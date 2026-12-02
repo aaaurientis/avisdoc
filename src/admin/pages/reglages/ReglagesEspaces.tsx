@@ -75,16 +75,16 @@ export default function ReglagesEspaces({ espaces, explication }: { espaces: { e
       {!gens.length && <p className="text-sm text-muted-foreground">Aucun collaborateur : ils se déclarent dans Admin › Droits d'accès.</p>}
       {gens.length > 0 && espaces.map(({ espace, label }) => (
         <Card key={espace} className="overflow-hidden">
-          <h2 className="border-b border-border px-5 py-3 font-display text-lg font-semibold text-avisdoc-ink">{label}</h2>
+          <h2 className="px-5 pt-5 text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">{label}</h2>
           <table className="w-full text-sm">
-            <thead className="text-[12px] text-muted-foreground">
-              <tr>
-                <th className="px-5 py-2 text-left font-semibold">Collaborateur</th>
-                <th className="w-36 px-4 py-2 font-semibold">Reçoit les mails</th>
-                <th className="w-36 px-4 py-2 font-semibold">Reçoit le Weekly</th>
+            <thead>
+              <tr className="border-b border-border/60 text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+                <th className="px-5 py-3 text-left font-bold">Collaborateur</th>
+                <th className="w-36 px-4 py-3 font-bold">Reçoit les mails</th>
+                <th className="w-36 px-4 py-3 font-bold">Reçoit le Weekly</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/60">
               {gens.map((email) => {
                 const m = etat(espace, email);
                 return (

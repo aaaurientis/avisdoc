@@ -350,16 +350,16 @@ function TableRequis({ liste }: { liste: Expertise[] }) {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[980px] text-left text-[13px]">
           <thead>
-            <tr className="text-[11.5px] text-muted-foreground">
-              <th className="px-5 py-2.5 font-semibold">Requis</th>
-              <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
-              <th className="w-56 px-3 py-2.5 font-semibold">Taux de consultation</th>
-              <th className="w-48 px-3 py-2.5 font-semibold" title="Délai de suivi recommandé dans les avis (jours), en moyenne ; le trait marque l'ensemble des requis">Délai moyen de suivi</th>
-              <th className="px-3 py-2.5 text-right font-semibold">Consultation</th>
-              <th className="px-3 py-2.5 text-right font-semibold">Exérèse</th>
-              <th className="px-3 py-2.5 text-right font-semibold">Non indispensable</th>
-              <th className="px-3 py-2.5 text-right font-semibold">Délai médian</th>
-              <th className="px-5 py-2.5 text-right font-semibold">Urgents</th>
+            <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+              <th className="px-5 py-3 font-bold">Requis</th>
+              <th className="px-3 py-3 text-right font-bold">Avis</th>
+              <th className="w-56 px-3 py-3 font-bold">Taux de consultation</th>
+              <th className="w-48 px-3 py-3 font-bold" title="Délai de suivi recommandé dans les avis (jours), en moyenne ; le trait marque l'ensemble des requis">Délai moyen de suivi</th>
+              <th className="px-3 py-3 text-right font-bold">Consultation</th>
+              <th className="px-3 py-3 text-right font-bold">Exérèse</th>
+              <th className="px-3 py-3 text-right font-bold">Non indispensable</th>
+              <th className="px-3 py-3 text-right font-bold">Délai médian</th>
+              <th className="px-5 py-3 text-right font-bold">Urgents</th>
             </tr>
           </thead>
           <tbody>
@@ -367,7 +367,7 @@ function TableRequis({ liste }: { liste: Expertise[] }) {
               const taux = pct(l.orientations, l.renseignes);
               const visible = resultatsVisibles(l.total) && !requisMasque(l.requis);
               return (
-                <tr key={l.requis} className="border-t border-border">
+                <tr key={l.requis} className="border-t border-border/60">
                   <td className="px-5 py-2.5 font-semibold text-avisdoc-ink"><NomPro nom={l.requis} /></td>
                   <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(l.total)}</td>
                   <td className="px-3 py-2.5" title={visible ? `${l.orientations} orientations sur ${l.renseignes} avis renseignés` : MOTIF_MASQUE}>

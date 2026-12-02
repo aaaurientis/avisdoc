@@ -143,10 +143,10 @@ export default function VeilleCpr() {
         {!jours.length ? <p className="p-6 text-center text-sm text-muted-foreground">Aucune dépense sur la période.</p> : (
           <table className="mt-2 w-full min-w-[640px] text-[13px]">
             <thead>
-              <tr className="border-b border-border text-left text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground">
-                <th className="px-5 py-2">Jour</th>
-                {POSTES.map((p) => <th key={p.cle} className="px-3 py-2 text-right">{p.label}</th>)}
-                <th className="px-5 py-2 text-right">Total</th>
+              <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+                <th className="px-5 py-3">Jour</th>
+                {POSTES.map((p) => <th key={p.cle} className="px-3 py-3 text-right">{p.label}</th>)}
+                <th className="px-5 py-3 text-right">Total</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -167,13 +167,13 @@ export default function VeilleCpr() {
         {!tournees.length ? <p className="p-6 text-center text-sm text-muted-foreground">Aucune dépense sur la période.</p> : (
           <table className="mt-2 w-full min-w-[640px] text-[13px]">
             <thead>
-              <tr className="border-b border-border text-left text-[11px] font-bold uppercase tracking-[0.05em] text-muted-foreground">
-                <th className="px-5 py-2">Quand</th>
-                <th className="px-3 py-2">Quoi</th>
-                <th className="px-3 py-2 text-right">Trouvées</th>
-                <th className="px-3 py-2 text-right">Gardées</th>
-                <th className="px-3 py-2 text-right">Coût</th>
-                <th className="px-5 py-2 text-right">Par publication gardée</th>
+              <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+                <th className="px-5 py-3">Quand</th>
+                <th className="px-3 py-3">Quoi</th>
+                <th className="px-3 py-3 text-right">Trouvées</th>
+                <th className="px-3 py-3 text-right">Gardées</th>
+                <th className="px-3 py-3 text-right">Coût</th>
+                <th className="px-5 py-3 text-right">Par publication gardée</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

@@ -190,26 +190,26 @@ function BlocTypologies({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] text-left text-[13px]">
           <thead>
-            <tr className="text-[11.5px] text-muted-foreground">
-              <th className="px-5 py-2.5 font-semibold">Typologie</th>
-              <th className="px-3 py-2.5 font-semibold">Description</th>
+            <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+              <th className="px-5 py-3 font-bold">Typologie</th>
+              <th className="px-3 py-3 font-bold">Description</th>
               {CRITERES.map((c) => (
                 <th
                   key={c.cle}
-                  className="px-2 py-2.5 text-center font-semibold capitalize"
+                  className="px-2 py-3 text-center font-bold capitalize"
                 >
                   {c.court}
                 </th>
               ))}
-              <th className="px-3 py-2.5 text-center font-semibold">
+              <th className="px-3 py-3 text-center font-bold">
                 Par défaut
               </th>
-              <th className="w-10 px-3 py-2.5" />
+              <th className="w-10 px-3 py-3" />
             </tr>
           </thead>
           <tbody>
             {typologies.map((t) => (
-              <tr key={t.id} className="border-t border-border">
+              <tr key={t.id} className="border-t border-border/60">
                 <td className="w-56 px-5 py-2">
                   <input
                     defaultValue={t.nom}
@@ -415,10 +415,10 @@ function BlocClients({
         <div className="max-h-[520px] overflow-auto">
           <table className="w-full min-w-[640px] text-left text-[13px]">
             <thead className="sticky top-0 bg-card">
-              <tr className="text-[11.5px] text-muted-foreground">
-                <th className="px-5 py-2.5 font-semibold">Client</th>
-                <th className="px-3 py-2.5 font-semibold">Typologie</th>
-                <th className="px-5 py-2.5 font-semibold">
+              <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+                <th className="px-5 py-3 font-bold">Client</th>
+                <th className="px-3 py-3 font-bold">Typologie</th>
+                <th className="px-5 py-3 font-bold">
                   Noms dans l'extraction (séparés par « ; »)
                 </th>
               </tr>
@@ -427,7 +427,7 @@ function BlocClients({
               {liste.map((c) => {
                 const a = parId.get(c.id);
                 return (
-                  <tr key={c.id} className="border-t border-border">
+                  <tr key={c.id} className="border-t border-border/60">
                     <td className="px-5 py-2 font-semibold text-avisdoc-ink">
                       {c.name}
                     </td>
@@ -540,10 +540,10 @@ function BlocRapprochement({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-left text-[13px]">
           <thead>
-            <tr className="text-[11.5px] text-muted-foreground">
-              <th className="px-5 py-2.5 font-semibold">Dans l'extraction</th>
-              <th className="px-3 py-2.5 font-semibold">Client Qonto</th>
-              <th className="px-5 py-2.5 font-semibold">Typologie appliquée</th>
+            <tr className="border-b border-border/60 text-left text-[11px] uppercase tracking-[0.05em] text-muted-foreground">
+              <th className="px-5 py-3 font-bold">Dans l'extraction</th>
+              <th className="px-3 py-3 font-bold">Client Qonto</th>
+              <th className="px-5 py-3 font-bold">Typologie appliquée</th>
             </tr>
           </thead>
           <tbody>
@@ -556,7 +556,7 @@ function BlocRapprochement({
                 ? null
                 : (rapprocher(nom, tousLesClients)?.affectation ?? null);
               return (
-                <tr key={nom} className="border-t border-border">
+                <tr key={nom} className="border-t border-border/60">
                   <td className="px-5 py-2 font-semibold text-avisdoc-ink">
                     {nom}
                   </td>
