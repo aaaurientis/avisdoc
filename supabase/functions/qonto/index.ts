@@ -113,6 +113,57 @@ serve(async (req) => {
 
   // Vue « Clients Qonto » : tous les clients, montant facturé par année et
   // montant des devis en cours. Source de vérité : Qonto (3 listes paginées).
+  // Registre des clients Qonto (Zones à risque, étape 2) : pour chaque client avec un SIREN, son code NAF
+  // et sa catégorie juridique, lus dans l'annuaire public des entreprises (gratuit, sans clé ; même source
+  // que Merx). Aucune donnée de santé ne quitte le Hub : seul le SIREN est envoyé.
+  if (action === "registre_clients") {
+    const clients: any[] = [];
+    for (let page = 1, i = 0; i < 20; i++) {
+      const r = await qonto(`/clients?per_page=100&page=${page}`);
+      if (!r.ok) break;
+      const d = r.data as any;
+      clients.push(...(d?.clients ?? []));
+      if (!d?.meta?.next_page) break;
+      page = Number(d.meta.next_page);
+    }
+    const ANNUAIRE = Deno.env.get("ANNUAIRE_ENTREPRISES_URL") ?? "https://recherche-entreprises.api.gouv.fr";
+    const sirenDe = (t?: string | null) => {
+      const c = String(t ?? "").replace(/\s/g, "").replace(/^FR\d{2}/i, "").replace(/\D/g, "");
+      return c.length >= 9 ? c.slice(0, 9) : null;
+    };
+    async function registre(siren: string) {
+      for (let essai = 0; essai < 3; essai++) {
+        const res = await fetch(`${ANNUAIRE}/search?q=${siren}&page=1&per_page=1`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+        if (res?.status === 429) {
+          await new Promise((ok) => setTimeout(ok, 1000 * (essai + 1)));
+          continue;
+        }
+        if (!res?.ok) return null;
+        const r = ((await res.json().catch(() => null)) as any)?.results?.[0];
+        return r && r.siren === siren ? { naf: r.activite_principale ?? null, nature_juridique: r.nature_juridique ?? null, nom_registre: r.nom_complet ?? null } : null;
+      }
+      return null;
+    }
+    const lignes: any[] = [];
+    // L'annuaire limite le nombre d'appels par seconde : par lots de 3.
+    for (let i = 0; i < clients.length; i += 3) {
+      const lot = clients.slice(i, i + 3);
+      const infos = await Promise.all(lot.map((cl: any) => {
+        const siren = sirenDe(cl.tax_identification_number);
+        return siren ? registre(siren) : Promise.resolve(null);
+      }));
+      lot.forEach((cl: any, k: number) => {
+        lignes.push({
+          id: cl.id,
+          name: cl.name ?? [cl.first_name, cl.last_name].filter(Boolean).join(" "),
+          siren: sirenDe(cl.tax_identification_number),
+          ...(infos[k] ?? { naf: null, nature_juridique: null, nom_registre: null }),
+        });
+      });
+    }
+    return json({ ok: true, clients: lignes });
+  }
+
   if (action === "apercu_clients") {
     // Liste paginée générique (clients / client_invoices / quotes).
     async function toutes(path: string, cle: string): Promise<any[]> {

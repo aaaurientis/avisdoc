@@ -7,9 +7,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { Card, SectionLabel } from "../../components/ui";
-import { useExpertisesStats, useJournees } from "../../data/journeesStore";
+import { useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
+import { registreClients, registreEnCache, type RegistreClient } from "../../data/typologiesRepo";
+import { estClientDirect, secteurDuClient, SECTEURS, type Secteur } from "../../lib/secteurs";
 import { fetchMapsKey, loadGoogleMaps } from "../../lib/googleMaps";
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles } from "../../lib/expertises";
 import { affichageStats } from "../../lib/masquage";
@@ -17,7 +19,7 @@ import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
 import { cn } from "@/lib/utils";
 import NomPro from "../../components/NomPro";
-import { CadreJournees, nombre, pct } from "./commun";
+import { boutonCls, CadreJournees, nombre, pct } from "./commun";
 import { clePoint, useLieux } from "./lieux";
 
 const INDICATEURS: { cle: Indicateur; label: string; aide: string }[] = [
@@ -63,6 +65,47 @@ function Contenu() {
   const [indicateur, setIndicateur] = useState<Indicateur>("orientation");
   const [periode, setPeriode] = useState<Periode>("tout");
 
+  const { typologieDe, rapprochementDe } = useRegles();
+
+  // Registre des clients Qonto (secteur) : en cache 30 jours ; « Recalculer » le relit et relance le calcul.
+  const [registre, setRegistre] = useState(registreEnCache);
+  const [calcul, setCalcul] = useState<"" | "en-cours" | "erreur">("");
+  const recalculer = (forcer: boolean) => {
+    setCalcul("en-cours");
+    registreClients(forcer)
+      .then((r) => {
+        setRegistre(r);
+        setCalcul("");
+      })
+      .catch(() => setCalcul("erreur"));
+  };
+  useEffect(() => {
+    if (!registre) recalculer(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const parId = useMemo(() => new Map((registre?.clients ?? []).map((c) => [c.id, c])), [registre]);
+  /** Le secteur du public d'un client de l'extraction, et ce qui l'a décidé. */
+  const secteurDe = useMemo(() => {
+    const cache = new Map<string, { secteur: Secteur; direct: boolean; registre: RegistreClient | null; typologie: string | null }>();
+    return (client: string) => {
+      let x = cache.get(client);
+      if (!x) {
+        const t = typologieDe(client);
+        const r = rapprochementDe(client);
+        const info = r ? parId.get(r.affectation.qonto_client_id) ?? null : null;
+        const direct = estClientDirect(t);
+        x = {
+          secteur: secteurDuClient(client, direct, info && { siren: info.siren ?? "", naf: info.naf, natureJuridique: info.nature_juridique }),
+          direct,
+          registre: info,
+          typologie: t?.nom ?? null,
+        };
+        cache.set(client, x);
+      }
+      return x;
+    };
+  }, [typologieDe, rapprochementDe, parId]);
+
   const toutes = useMemo(() => extraction?.journees ?? [], [extraction]);
   const journees = useMemo(() => {
     const borne = periode === "tout" ? "" : moisAvant(periode === "12m" ? 12 : 24);
@@ -99,13 +142,14 @@ function Contenu() {
           zone: c.dep,
           requis: e.requis || j.requis || "(inconnu)",
           mois,
+          secteur: secteurDe(j.client).secteur,
           positif: indicateur === "exerese" ? issue === "exerese" : issue !== "non-indispensable",
         });
         positions.set(c.dep, [...(positions.get(c.dep) ?? []), { lat: c.lat, lng: c.lng }]);
       }
     }
     return { avis, positions, horsZone, nonRenseignes };
-  }, [journees, coords, index, indicateur]);
+  }, [journees, coords, index, indicateur, secteurDe]);
 
   const analyse = useMemo(() => (donnees.avis.length ? analyserZones(donnees.avis) : null), [donnees.avis]);
   const visibles = affichageStats().resultatsDermato;
@@ -136,6 +180,10 @@ function Contenu() {
             {p.label}
           </Bouton>
         ))}
+        <button type="button" onClick={() => recalculer(true)} disabled={calcul === "en-cours"} className={cn(boutonCls, "ml-auto")}
+          title="Relit le secteur des clients dans l'annuaire des entreprises (SIREN Qonto) et relance le calcul">
+          {calcul === "en-cours" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Recalculer
+        </button>
         {enCours > 0 && (
           <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" /> localisation de {enCours} lieu{enCours > 1 ? "x" : ""}…
@@ -165,7 +213,9 @@ function Contenu() {
         <>
           <CarteZones zones={analyse.zones} positions={donnees.positions} />
           <TableZones zones={analyse.zones} />
+          <TableSecteurs effets={analyse.modele.secteurs} avis={donnees.avis} />
           <TableRequis effets={analyse.modele.requis} avis={donnees.avis} />
+          <TableClients clients={[...new Set(journees.map((j) => j.client))]} secteurDe={secteurDe} le={registre?.le ?? null} erreur={calcul === "erreur"} />
         </>
       ) : (
         <Card className="p-5 text-sm text-muted-foreground">{enCours ? "Localisation des lieux en cours…" : "Aucun avis en journée avec une recommandation sur cette période."}</Card>
@@ -330,6 +380,97 @@ function TableZones({ zones }: { zones: ResultatZone[] }) {
           })}
         </tbody>
       </table>
+    </Card>
+  );
+}
+
+/** Ce que le modèle retire selon le public dépisté (×1,00 = moyenne). */
+function TableSecteurs({ effets, avis }: { effets: Map<string, number>; avis: AvisZone[] }) {
+  const n = new Map<string, number>();
+  for (const a of avis) if (a.secteur) n.set(a.secteur, (n.get(a.secteur) ?? 0) + 1);
+  const lignes = [...effets.entries()].map(([s, b]) => ({ s: s as Secteur, cote: Math.exp(b), n: n.get(s) ?? 0 })).sort((a, b) => b.cote - a.cote);
+  return (
+    <Card className="mb-6 overflow-x-auto">
+      <div className="border-b border-border px-5 py-3">
+        <SectionLabel>Correction par secteur</SectionLabel>
+        <p className="mt-1 text-[12.5px] text-muted-foreground">
+          Le public dépisté pèse sur le taux (travail en extérieur, UV) : un département dont les journées sont surtout du BTP n'est pas « à risque »
+          pour cette seule raison. Rapport de cotes, ×1,00 = moyenne.
+        </p>
+      </div>
+      <table className="w-full min-w-[480px] text-left text-[13px]">
+        <thead>
+          <tr className="text-[11.5px] text-muted-foreground">
+            <th className="px-5 py-2.5 font-semibold">Secteur</th>
+            <th className="px-3 py-2.5 font-semibold">Exposition</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
+            <th className="px-5 py-2.5 text-right font-semibold">Effet</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lignes.map((l) => (
+            <tr key={l.s} className="border-t border-border">
+              <td className="px-5 py-2 text-avisdoc-ink">{SECTEURS[l.s]?.label ?? l.s}</td>
+              <td className="px-3 py-2 text-muted-foreground">{SECTEURS[l.s]?.exterieur === true ? "extérieur" : SECTEURS[l.s]?.exterieur === false ? "intérieur" : "inconnue"}</td>
+              <td className="px-3 py-2 text-right">{nombre(l.n)}</td>
+              <td className="px-5 py-2 text-right font-semibold text-avisdoc-ink">{resultatsVisibles(l.n) ? `×${fmt(l.cote)}` : MASQUE}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+/** Le secteur retenu pour chaque client de l'extraction, et d'où il vient : à vérifier. */
+function TableClients({
+  clients,
+  secteurDe,
+  le,
+  erreur,
+}: {
+  clients: string[];
+  secteurDe: (c: string) => { secteur: Secteur; direct: boolean; registre: RegistreClient | null; typologie: string | null };
+  le: string | null;
+  erreur: boolean;
+}) {
+  const [ouvert, setOuvert] = useState(false);
+  return (
+    <Card className="mt-6 overflow-x-auto">
+      <button type="button" onClick={() => setOuvert((o) => !o)} className="flex w-full items-center justify-between px-5 py-3 text-left">
+        <SectionLabel>Secteur des clients · {clients.length}</SectionLabel>
+        <span className="text-[12px] text-muted-foreground">
+          {erreur ? "registre indisponible" : le ? `registre lu le ${new Date(le).toLocaleDateString("fr-FR")}` : "registre non lu"} · {ouvert ? "masquer" : "voir"}
+        </span>
+      </button>
+      {ouvert && (
+        <table className="w-full min-w-[720px] border-t border-border text-left text-[13px]">
+          <thead>
+            <tr className="text-[11.5px] text-muted-foreground">
+              <th className="px-5 py-2.5 font-semibold">Client (extraction)</th>
+              <th className="px-3 py-2.5 font-semibold">Typologie</th>
+              <th className="px-3 py-2.5 font-semibold">Client Qonto · SIREN · NAF</th>
+              <th className="px-5 py-2.5 font-semibold">Secteur retenu</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clients.sort((a, b) => a.localeCompare(b, "fr")).map((c) => {
+              const x = secteurDe(c);
+              return (
+                <tr key={c} className="border-t border-border">
+                  <td className="px-5 py-2 font-semibold text-avisdoc-ink">{c}</td>
+                  <td className="px-3 py-2 text-muted-foreground">{x.typologie ?? "—"}</td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {x.registre ? `${x.registre.name} · ${x.registre.siren ?? "sans SIREN"} · ${x.registre.naf ?? "NAF inconnu"}` : "non rapproché"}
+                    {!x.direct && x.registre && " (partenaire : non utilisé)"}
+                  </td>
+                  <td className="px-5 py-2 text-avisdoc-ink">{SECTEURS[x.secteur].label}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
     </Card>
   );
 }

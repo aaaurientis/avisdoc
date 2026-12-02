@@ -3,7 +3,7 @@
 // Chaque avis renseigné est un essai : « positif » s'il recommande une exérèse (indicateur
 // « exerese ») ou une exérèse ou une consultation (indicateur « orientation »).
 // 1. Un modèle logistique estime la probabilité attendue d'un avis positif SANS la zone :
-//    sévérité du dermatologue (requis) et saison. Les effets des requis sont pénalisés (ridge) :
+//    sévérité du dermatologue (requis), saison et secteur du public dépisté (étape 2). Les effets des requis sont pénalisés (ridge) :
 //    un requis à peu d'avis reste proche de la moyenne, comme un effet aléatoire.
 // 2. Par zone : observé / attendu (1,3 = 30 % d'avis positifs de plus qu'attendu avec les mêmes
 //    dermatologues à la même saison), lissé par un a priori gamma (bayésien empirique, méthode
@@ -18,6 +18,8 @@ export interface AvisZone {
   requis: string;
   /** Mois de l'avis (1–12), pour la saison ; null si inconnu. */
   mois: number | null;
+  /** Secteur du public dépisté (lib/secteurs) ; absent : pas de correction par secteur. */
+  secteur?: string;
   positif: boolean;
 }
 
@@ -55,6 +57,8 @@ export interface Modele {
   requis: Map<string, number>;
   /** Effet de chaque saison (0 : janv.–mars … 3 : oct.–déc.). */
   saisons: number[];
+  /** Effet de chaque secteur sur l'échelle logit (0 = moyenne). */
+  secteurs: Map<string, number>;
   /** Probabilité attendue de chaque avis, dans l'ordre d'entrée. */
   attendus: number[];
 }
@@ -64,16 +68,21 @@ export interface Modele {
  * `lambdaRequis` : pénalité des effets requis (plus elle est forte, plus un requis à peu d'avis
  * est ramené vers la moyenne). Les saisons sont faiblement pénalisées.
  */
-export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison = 0.5): Modele {
+export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison = 0.5, lambdaSecteur = 0.5): Modele {
   const lesRequis = [...new Set(avis.map((a) => a.requis))].sort();
   const indexRequis = new Map(lesRequis.map((r, i) => [r, 1 + i]));
-  const nbParam = 1 + lesRequis.length + 4;
+  const lesSecteurs = [...new Set(avis.map((a) => a.secteur).filter((x): x is string => !!x))].sort();
   const colSaison = (s: number) => 1 + lesRequis.length + s;
-  const penalite = Array.from({ length: nbParam }, (_, j) => (j === 0 ? 0 : j < colSaison(0) ? lambdaRequis : lambdaSaison));
+  const indexSecteur = new Map(lesSecteurs.map((x, i) => [x, colSaison(4) + i]));
+  const nbParam = 1 + lesRequis.length + 4 + lesSecteurs.length;
+  const penalite = Array.from({ length: nbParam }, (_, j) =>
+    j === 0 ? 0 : j < colSaison(0) ? lambdaRequis : j < colSaison(4) ? lambdaSaison : lambdaSecteur,
+  );
   const colonnes = avis.map((a) => {
     const c = [0, indexRequis.get(a.requis)!];
     const s = saisonDe(a.mois);
     if (s !== null) c.push(colSaison(s));
+    if (a.secteur) c.push(indexSecteur.get(a.secteur)!);
     return c;
   });
   const moyenne = avis.length ? avis.filter((a) => a.positif).length / avis.length : 0.5;
@@ -108,6 +117,7 @@ export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison =
     intercept: beta[0],
     requis: new Map(lesRequis.map((r) => [r, beta[indexRequis.get(r)!]])),
     saisons: [0, 1, 2, 3].map((s) => beta[colSaison(s)]),
+    secteurs: new Map(lesSecteurs.map((x) => [x, beta[indexSecteur.get(x)!]])),
     attendus: colonnes.map((cols) => sigmoide(cols.reduce((s, j) => s + beta[j], 0))),
   };
 }
