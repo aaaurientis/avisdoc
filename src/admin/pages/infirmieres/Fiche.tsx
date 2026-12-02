@@ -48,7 +48,7 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
 
   // Champs de validation selon le type.
   const [rcp, setRcp] = useState({ assureur: piece.assureur ?? "", police: piece.police ?? "", dateFin: piece.dateFin ?? "", c1: false, c2: false, c3: false });
-  const [urssaf, setUrssaf] = useState({ dateEmission: "", codeVerifie: false });
+  const [urssaf, setUrssaf] = useState({ dateEmission: piece.dateEmission ?? "", codeVerifie: false });
   // Pièce d'identité : pas de RPPS (absent d'une CNI) — on vérifie nom + naissance.
   const [ident, setIdent] = useState({ nomOk: false, naissanceOk: false, lieuOk: false });
   // Ordre : année déclarée par le requérant, à confirmer (ou corriger) sur la pièce.
@@ -163,7 +163,7 @@ function ControleModal({ piece, ins, onClose, onDone }: { piece: ReqPiece; ins: 
                     Date d'émission
                     <input type="date" className="hub-input mt-0.5 w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus:border-avisdoc-teal" value={urssaf.dateEmission} onChange={(e) => setUrssaf((s) => ({ ...s, dateEmission: e.target.value }))} />
                   </label>
-                  <p className="mt-1 text-[12px] text-muted-foreground">Validité = émission + 6 mois (RI-05).</p>
+                  <p className="mt-1 text-[12px] text-muted-foreground">Date déclarée par le requérant (à vérifier sur la pièce). Validité = date + 6 mois (RI-05).</p>
                   <div className="mt-2 border-t border-border pt-2">
                     <Case on={urssaf.codeVerifie} set={(v) => setUrssaf((s) => ({ ...s, codeVerifie: v }))}>
                       Code de sécurité vérifié sur le site de l'URSSAF

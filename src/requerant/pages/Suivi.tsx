@@ -11,7 +11,10 @@ import { cn } from "@/lib/utils";
 import InfosForm from "./InfosForm";
 import Uploader from "../components/Uploader";
 import RcpForm from "./RcpForm";
-import { Champ, EnTeteSection, inputCls } from "../components/Formulaire";
+import { Champ, Pastille, Select, inputCls } from "../components/Formulaire";
+import BlocDocument, { PastillePiece } from "../components/BlocDocument";
+import { frDate } from "../lib/dates";
+import { finUrssaf, problemeDateUrssaf } from "../../../supabase/functions/_shared/urssaf";
 import Formation from "./Formation";
 import Quiz from "./Quiz";
 import Journees from "./Journees";
@@ -36,60 +39,12 @@ function etapesFaites(i: ReqInscription): boolean[] {
 const DOCS: PieceType[] = ["identite", "rcp", "urssaf", "ordre"];
 const ANNEE_EN_COURS = new Date().getFullYear();
 
-// Une ligne par document : statut clair + dépôt quand c'est au requérant d'agir.
-function DocLigne({ type, piece, busy, onFile }: {
-  type: PieceType;
-  piece?: ReqPiece;
-  busy: boolean;
-  onFile: (f: File, anneeInscription?: number) => void;
-}) {
-  const etat = piece?.etat;
-  // Attestation annuelle d'inscription à l'Ordre : année de l'attestation (année en cours par défaut).
-  const [annee, setAnnee] = useState(ANNEE_EN_COURS);
-  const ordre = type === "ordre";
-  if (etat === "validee") {
-    return (
-      <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13.5px] font-semibold text-emerald-700">
-        <Check className="size-4 shrink-0" /> {PIECE_TYPE_LABEL[type]} — validée
-        {ordre && piece?.anneeInscription ? <span className="font-normal">(année {piece.anneeInscription})</span> : null}
-      </div>
-    );
-  }
-  const refus = etat === "refusee";
-  const expiree = etat === "expiree";
-  const depose = etat === "deposee";
+/** Champs propres à certains documents, gardés le temps de choisir le fichier. */
+function AnneeOrdre({ valeur, onChange }: { valeur: number; onChange: (a: number) => void }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-      <div className="flex items-center gap-2 text-[13.5px] font-semibold text-avisdoc-ink">
-        {depose && <Check className="size-4 shrink-0 text-emerald-600" />}
-        {PIECE_TYPE_LABEL[type]}
-        {refus && <span className="text-avisdoc-coral"> — refusée, à redéposer</span>}
-        {expiree && <span className="text-avisdoc-coral"> — expirée, à renouveler</span>}
-        {depose && (
-          <span className="text-[12px] font-normal text-muted-foreground">
-            — déposé{ordre && piece?.anneeInscription ? ` (année ${piece.anneeInscription})` : ""}
-          </span>
-        )}
-      </div>
-      {refus && piece?.motif && <div className="text-[12px] text-avisdoc-coral">{piece.motif}</div>}
-      {ordre && (
-        <>
-          <p className="text-[12.5px] text-muted-foreground">
-            L'attestation de l'année (renouvelée chaque année avec votre cotisation), téléchargeable depuis votre espace Ordre.
-          </p>
-          <Champ label="Année de l'attestation" className="max-w-[220px]">
-            <select className={inputCls} value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
-              {anneesOrdre().map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-          </Champ>
-        </>
-      )}
-      <Uploader
-        label={refus || expiree || depose ? "Remplacer" : "Déposer"}
-        busy={busy}
-        onFile={(f) => onFile(f, ordre ? annee : undefined)}
-      />
-    </div>
+    <Champ label="Année de l'attestation" className="max-w-[220px]">
+      <Select value={valeur} onChange={(v) => onChange(Number(v))} options={anneesOrdre().map((a) => ({ value: a, label: String(a) }))} />
+    </Champ>
   );
 }
 
@@ -98,6 +53,9 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [onglet, setOnglet] = useState<Onglet | null>(null);
+  // Champs saisis avec le fichier : date de l'attestation URSSAF, année de l'attestation Ordre.
+  const [dateUrssaf, setDateUrssaf] = useState("");
+  const [anneeOrdre, setAnneeOrdre] = useState(ANNEE_EN_COURS);
 
   const recharger = useCallback(async () => {
     try {
@@ -121,7 +79,7 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
       await recharger();
     } catch (e) {
       console.error(e);
-      toast.error("L'envoi a échoué.");
+      toast.error(e instanceof Error && e.message ? `L'envoi a échoué : ${e.message}` : "L'envoi a échoué.");
     } finally {
       setBusy(false);
     }
@@ -235,7 +193,7 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
             </div>
           )}
           {i.etat === "suspendue" && <div className="mb-4"><RcpForm i={i} onSaved={() => void recharger()} /></div>}
-          <Documents pieces={pieces} busy={busy} onDeposer={(t, f, annee) => void envoyer(() => portalRepo.deposerPiece(t, f, annee))} />
+          <Documents pieces={pieces} busy={busy} onDeposer={(t, f, extra) => void envoyer(() => portalRepo.deposerPiece(t, f, extra))} />
         </div>
       )}
 
@@ -278,36 +236,58 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
               )}
 
               <InfosForm i={i} onSaved={() => void recharger()} />
-              <RcpForm i={i} onSaved={() => void recharger()} />
 
-              <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-                <EnTeteSection
-                  numero={3}
-                  titre="Vos 4 documents"
-                  sousTitre="Photo ou PDF, 10 Mo max. Chaque document est envoyé dès que vous le choisissez. La pièce d'identité est détruite après contrôle."
-                  etat={docsOk ? "enregistre" : "vide"}
-                />
-                <div className="mt-4 flex flex-col gap-3">
-                  <DocLigne
-                    type="identite"
-                    piece={derniere("identite")}
-                    busy={busy}
-                    onFile={(f) => {
-                      const r = (i.rpps || "").trim();
-                      if (!r) { toast.error("Renseignez d'abord votre RPPS dans « Vos informations »."); return; }
-                      void envoyer(() => portalRepo.deposerIdentite(r, f));
-                    }}
-                  />
-                  <DocLigne type="rcp" piece={derniere("rcp")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("rcp", f))} />
-                  <DocLigne type="urssaf" piece={derniere("urssaf")} busy={busy} onFile={(f) => void envoyer(() => portalRepo.deposerPiece("urssaf", f))} />
-                  <DocLigne
-                    type="ordre"
-                    piece={derniere("ordre")}
-                    busy={busy}
-                    onFile={(f, annee) => void envoyer(() => portalRepo.deposerPiece("ordre", f, annee))}
-                  />
-                </div>
-              </div>
+              <BlocDocument
+                numero={2}
+                titre="Pièce d'identité"
+                sousTitre="Carte d'identité ou passeport en cours de validité. Détruite dès qu'elle a été contrôlée (RGPD)."
+                piece={derniere("identite")}
+                busy={busy}
+                bloque={(i.rpps || "").trim() ? null : "Renseignez d'abord votre n° RPPS dans « Vos informations »."}
+                onFile={(f) => void envoyer(() => portalRepo.deposerIdentite((i.rpps || "").trim(), f))}
+              />
+
+              <BlocDocument
+                numero={3}
+                titre="Assurance responsabilité civile (RCP)"
+                sousTitre="Recopiez les informations de votre attestation d'assurance, puis joignez-la."
+                piece={derniere("rcp")}
+                pastille={rcpOk && docDepose("rcp") ? <PastillePiece piece={derniere("rcp")} /> : <Pastille ton="neutre">À compléter</Pastille>}
+                busy={busy}
+                onFile={(f) => void envoyer(() => portalRepo.deposerPiece("rcp", f))}
+              >
+                <RcpForm i={i} integre onSaved={() => void recharger()} />
+              </BlocDocument>
+
+              <BlocDocument
+                numero={4}
+                titre="Attestation URSSAF"
+                sousTitre="Attestation de vigilance à télécharger sur urssaf.fr. Valable 6 mois à partir de sa date."
+                piece={derniere("urssaf")}
+                busy={busy}
+                bloque={problemeDateUrssaf(dateUrssaf)}
+                detailFichier={derniere("urssaf")?.dateEmission ? `du ${frDate(derniere("urssaf")!.dateEmission!)}` : undefined}
+                onFile={(f) => void envoyer(() => portalRepo.deposerPiece("urssaf", f, { dateAttestation: dateUrssaf }))}
+              >
+                <Champ label="Date de l'attestation (mise à jour)" className="max-w-[260px]">
+                  <input type="date" className={inputCls} max={new Date().toISOString().slice(0, 10)} value={dateUrssaf} onChange={(e) => setDateUrssaf(e.target.value)} />
+                </Champ>
+                {dateUrssaf && !problemeDateUrssaf(dateUrssaf) && (
+                  <p className="-mt-1 text-[12px] text-muted-foreground">Valable jusqu'au {frDate(finUrssaf(dateUrssaf))}.</p>
+                )}
+              </BlocDocument>
+
+              <BlocDocument
+                numero={5}
+                titre="Attestation d'inscription à l'Ordre"
+                sousTitre="L'attestation de l'année, renouvelée chaque année avec votre cotisation (téléchargeable depuis votre espace Ordre). Valable jusqu'au 31 décembre."
+                piece={derniere("ordre")}
+                busy={busy}
+                detailFichier={derniere("ordre")?.anneeInscription ? `année ${derniere("ordre")!.anneeInscription}` : undefined}
+                onFile={(f) => void envoyer(() => portalRepo.deposerPiece("ordre", f, { anneeInscription: anneeOrdre }))}
+              >
+                <AnneeOrdre valeur={anneeOrdre} onChange={setAnneeOrdre} />
+              </BlocDocument>
 
               {/* Récapitulatif avant soumission */}
               <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
@@ -315,8 +295,10 @@ export default function Suivi({ onDeconnexion }: { onDeconnexion: () => void }) 
                 <ul className="mt-2 flex flex-col gap-1.5 text-[13.5px]">
                   {[
                     { ok: !!i.infosCompletes, label: "Vos informations enregistrées" },
-                    { ok: rcpOk, label: "Assurance RCP enregistrée" },
-                    ...DOCS.map((t) => ({ ok: docDepose(t), label: `${PIECE_TYPE_LABEL[t]} déposée` })),
+                    { ok: docDepose("identite"), label: "Pièce d'identité déposée" },
+                    { ok: rcpOk && docDepose("rcp"), label: "Assurance RCP : informations enregistrées et attestation déposée" },
+                    { ok: docDepose("urssaf"), label: "Attestation URSSAF déposée" },
+                    { ok: docDepose("ordre"), label: "Attestation d'inscription à l'Ordre déposée" },
                   ].map((c) => (
                     <li key={c.label} className={cn("flex items-center gap-2", c.ok ? "text-emerald-700" : "text-muted-foreground")}>
                       {c.ok ? <Check className="size-4 shrink-0" /> : <Circle className="size-4 shrink-0" />}

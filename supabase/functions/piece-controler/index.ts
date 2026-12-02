@@ -5,6 +5,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { anneeOrdreValide, finOrdre } from "../_shared/ordre.ts";
+import { finUrssaf } from "../_shared/urssaf.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -71,11 +72,9 @@ serve(async (req) => {
       if (!body.dateEmission || !body.codeUrssafVerifie) {
         return json({ error: "Date d'émission et code vérifié requis (URSSAF)." }, 400);
       }
-      const fin = new Date(body.dateEmission);
-      fin.setMonth(fin.getMonth() + 6); // RI-05 : validité = émission + 6 mois
       maj.date_emission = body.dateEmission;
       maj.code_urssaf_verifie = true;
-      maj.date_fin = fin.toISOString().slice(0, 10);
+      maj.date_fin = finUrssaf(String(body.dateEmission)); // RI-05 : validité = émission + 6 mois
     } else if (piece.type === "ordre") {
       const annee = Number(body.anneeInscription ?? piece.annee_inscription);
       if (!anneeOrdreValide(annee)) {

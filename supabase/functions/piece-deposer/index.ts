@@ -6,6 +6,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { anneeOrdreValide, finOrdre } from "../_shared/ordre.ts";
+import { finUrssaf, problemeDateUrssaf } from "../_shared/urssaf.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -33,13 +34,17 @@ serve(async (req) => {
   const uid = u.user?.id;
   if (!uid) return json({ error: "non authentifié" }, 401);
 
-  const { type, filename, anneeInscription } = await req.json().catch(() => ({}));
+  const { type, filename, anneeInscription, dateAttestation } = await req.json().catch(() => ({}));
   if (type !== "rcp" && type !== "urssaf" && type !== "ordre") {
     return json({ error: "type invalide (rcp|urssaf|ordre)." }, 400);
   }
   const annee = Number(anneeInscription);
   if (type === "ordre" && !anneeOrdreValide(annee)) {
     return json({ error: "Année de l'attestation d'inscription à l'Ordre invalide." }, 400);
+  }
+  if (type === "urssaf") {
+    const pb = problemeDateUrssaf(dateAttestation);
+    if (pb) return json({ error: pb }, 400);
   }
 
   const admin = createClient(SB_URL, SERVICE);
@@ -57,6 +62,7 @@ serve(async (req) => {
   const { data: pieceRow, error: insErr } = await admin.from("req_pieces").insert({
     inscription_id: ins.id, type, version, etat: "deposee", storage_path: path,
     ...(type === "ordre" ? { annee_inscription: annee, date_fin: finOrdre(annee) } : {}),
+    ...(type === "urssaf" ? { date_emission: dateAttestation, date_fin: finUrssaf(dateAttestation) } : {}),
   }).select("id").single();
   if (insErr) return json({ error: insErr.message }, 500);
 

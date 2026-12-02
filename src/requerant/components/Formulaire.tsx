@@ -3,7 +3,7 @@
 // d'enregistrement, et barre d'enregistrement qui dit clairement où on en est.
 
 import type { ReactNode } from "react";
-import { AlertCircle, Check, Loader2, Save } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const inputCls =
@@ -26,6 +26,44 @@ export function Champ({ label, requis = true, vide, className, children }: {
       </span>
       <div className={cn(vide && "[&_input]:border-amber-400")}>{children}</div>
     </label>
+  );
+}
+
+/** Liste déroulante au même style que les champs (rendu identique sur iOS/Safari). */
+export function Select({ value, onChange, options }: {
+  value: number | string;
+  onChange: (v: string) => void;
+  options: { value: number | string; label: string }[];
+}) {
+  return (
+    <div className="relative">
+      <select
+        className={cn(inputCls, "appearance-none pr-9")}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+    </div>
+  );
+}
+
+const TON: Record<"ok" | "attente" | "alerte" | "neutre", string> = {
+  ok: "bg-emerald-50 text-emerald-700",
+  attente: "bg-amber-50 text-amber-700",
+  alerte: "bg-rose-50 text-avisdoc-coral",
+  neutre: "bg-muted text-muted-foreground",
+};
+
+/** Pastille libre (texte + ton). */
+export function Pastille({ ton, children }: { ton: keyof typeof TON; children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold", TON[ton])}>
+      {ton === "ok" && <Check className="size-3" />}
+      {ton === "alerte" && <AlertCircle className="size-3" />}
+      {children}
+    </span>
   );
 }
 
@@ -55,11 +93,13 @@ export function PastilleEtat({ etat }: { etat: EtatSaisie }) {
 }
 
 /** En-tête de section : numéro d'étape, titre, sous-titre et état. */
-export function EnTeteSection({ numero, titre, sousTitre, etat }: {
+export function EnTeteSection({ numero, titre, sousTitre, etat, pastille }: {
   numero: number;
   titre: string;
   sousTitre?: string;
-  etat: EtatSaisie;
+  etat?: EtatSaisie;
+  /** Remplace la pastille d'état standard. */
+  pastille?: ReactNode;
 }) {
   return (
     <div>
@@ -70,7 +110,7 @@ export function EnTeteSection({ numero, titre, sousTitre, etat }: {
           </span>
           <span className="font-display text-[15px] font-semibold text-avisdoc-ink">{titre}</span>
         </div>
-        <PastilleEtat etat={etat} />
+        {pastille ?? (etat && <PastilleEtat etat={etat} />)}
       </div>
       {sousTitre && <p className="mt-1.5 text-[13px] text-muted-foreground">{sousTitre}</p>}
     </div>
