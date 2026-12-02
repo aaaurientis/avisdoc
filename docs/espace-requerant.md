@@ -5,7 +5,7 @@ plateforme de téléexpertise (`https://app.avisdoc.fr`, bouton « Téléexperti
 
 | Onglet | Contenu |
 |---|---|
-| **Inscription** | 5 étapes : Dossier (identité, RCP, URSSAF, inscription à l'Ordre + année) → Formation → Quiz → Contrat → Actif |
+| **Inscription** | 5 étapes : Dossier (identité, RCP, URSSAF, attestation annuelle d'inscription à l'Ordre, valable jusqu'au 31/12) → Formation → Quiz → Contrat → Actif |
 | **Mes journées** | Journées à venir (lieu, salle, contact, accès) ; journées passées : compte rendu + facture |
 | **Mes documents** | Validité RCP / URSSAF, dépôt d'une version à jour (expirée ou < 30 j), preuve Ordre |
 
@@ -58,7 +58,7 @@ Les deux fonctions sont protégées par l'en-tête `x-secret` = secret `REQ_ECHE
 | Fonction | Quand | Ce qu'elle fait |
 |---|---|---|
 | `req-rappels-journees` | chaque soir (~19 h Paris, ex. `0 17 * * *` UTC l'hiver) | demande le compte rendu le soir de la journée, relance 3 jours après si toujours rien (2 e-mails max, journées de moins de 14 jours) |
-| `req-echeances` (existante) | chaque jour | rappel 30 j avant expiration ; à l'expiration : suspension + e-mail « document expiré à déposer », puis relance tous les 7 jours tant qu'il n'est pas remplacé |
+| `req-echeances` (existante) | chaque jour | RCP, URSSAF et attestation Ordre : rappel 30 j avant expiration ; à l'expiration : suspension + e-mail « document expiré à déposer », puis relance tous les 7 jours tant qu'il n'est pas remplacé |
 
 Exemple de planification (SQL Editor, extension `pg_cron` + `pg_net`) :
 

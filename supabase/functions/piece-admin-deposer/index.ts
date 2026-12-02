@@ -9,6 +9,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { anneeOrdreValide, anneesOrdre, finOrdre } from "../_shared/ordre.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -45,9 +46,8 @@ serve(async (req) => {
     return json({ error: "inscriptionId et type (rcp|urssaf|ordre) requis." }, 400);
   }
   const annee = Number(anneeInscription);
-  const anneeMax = new Date().getFullYear();
-  if (type === "ordre" && !(Number.isInteger(annee) && annee >= 1950 && annee <= anneeMax)) {
-    return json({ error: `Année d'inscription à l'Ordre requise (1950 à ${anneeMax}).` }, 400);
+  if (type === "ordre" && !anneeOrdreValide(annee)) {
+    return json({ error: `Année de l'attestation requise (${anneesOrdre().join(", ")}).` }, 400);
   }
 
   const admin = createClient(SB_URL, SERVICE);
@@ -71,6 +71,7 @@ serve(async (req) => {
     etat: type === "ordre" ? "validee" : "deposee",
     storage_path: path,
     annee_inscription: type === "ordre" ? annee : null,
+    date_fin: type === "ordre" ? finOrdre(annee) : null,
     controlee_le: type === "ordre" ? now : null,
     controlee_par: type === "ordre" ? adminEmail : null,
   }).select("id").single();

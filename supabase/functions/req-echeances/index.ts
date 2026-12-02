@@ -1,4 +1,5 @@
-// Edge Function planifiée (quotidienne) : échéances des attestations RCP/URSSAF.
+// Edge Function planifiée (quotidienne) : échéances des attestations RCP, URSSAF et
+// inscription à l'Ordre (annuelle, valable jusqu'au 31 décembre).
 //
 //   - Attestation échue (date_fin < aujourd'hui) : pièce « expiree » et inscription
 //     « active » → « suspendue » (motif), pour couper l'éligibilité.
@@ -28,7 +29,9 @@ const EMAIL_FROM = Deno.env.get("REQ_EMAIL_FROM") ?? "AvisDoc <noreply@avisdoc.f
 const APP_URL = Deno.env.get("REQUERANT_APP_URL") ?? "https://requerant.avisdoc.fr";
 
 const SEUIL_JOURS = 30;
-const LABEL: Record<string, string> = { rcp: "responsabilité civile (RCP)", urssaf: "attestation URSSAF" };
+const LABEL: Record<string, string> = {
+  rcp: "responsabilité civile (RCP)", urssaf: "attestation URSSAF", ordre: "attestation d'inscription à l'Ordre",
+};
 
 const frDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
 
@@ -102,7 +105,7 @@ serve(async (req) => {
   const { data: pieces, error } = await admin
     .from("req_pieces")
     .select("id, inscription_id, type, version, etat, date_fin, echeance_rappel_le, req_inscriptions!inner(id, etat, prenom, email)")
-    .in("type", ["rcp", "urssaf"])
+    .in("type", ["rcp", "urssaf", "ordre"])
     .eq("etat", "validee")
     .not("date_fin", "is", null);
   if (error) return json({ error: error.message }, 500);
@@ -149,7 +152,7 @@ serve(async (req) => {
   const { data: toutes } = await admin
     .from("req_pieces")
     .select("id, inscription_id, type, version, etat, date_fin, expiree_rappel_le, req_inscriptions!inner(id, etat, prenom, email)")
-    .in("type", ["rcp", "urssaf"]);
+    .in("type", ["rcp", "urssaf", "ordre"]);
   const dernieres = new Map<string, any>();
   for (const p of toutes ?? []) {
     const k = `${p.inscription_id}:${p.type}`;
