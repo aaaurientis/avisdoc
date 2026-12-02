@@ -39,6 +39,9 @@ function fabrique(etat: ReqEtat): ReqDossier {
       { id: "j1", date: "2026-10-01", client: "ACME", lieu: "Aix", facturePath: null, factureDeposeeLe: null, cr: null, crLe: null, crRappels: 2 },
       { id: "j2", date: "2026-09-01", client: "ACME", lieu: "Aix", facturePath: "f", factureDeposeeLe: null, cr: { realisee: true, deroulement: "bien", personnesVues: 30, dossiersTransmis: 4, materielOk: true, commentaire: "RAS" } as never, crLe: null, crRappels: 0 },
     ],
+    historiques: [
+      { id: "hj1", date: "2025-11-14", client: "VIABEEZ", lieu: "LAVAL 53000", requis: "Dr Y", patientsVus: 24, places: 32, patientsIncertain: false },
+    ],
     quiz: [{ id: "q1", at: "2026-11-20T10:00:00Z", score: 3, total: 5, reussi: false }],
   };
 }
@@ -53,6 +56,8 @@ describe("Fiche requérant (Hub)", () => {
         </MemoryRouter>,
       );
       expect(await screen.findByRole("heading", { level: 1, name: /Camille Martin/ })).toBeTruthy();
+      expect(screen.getByText("Journées avant la plateforme")).toBeTruthy();
+      expect(screen.getByText("VIABEEZ · LAVAL 53000")).toBeTruthy();
     });
   }
 });

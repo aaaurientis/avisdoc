@@ -1,4 +1,4 @@
-// Fiches logistiques des journées (table admin_journee_logistique, migration 0103).
+// Fiches logistiques des journées (table admin_journee_logistique, migration 0104).
 // Remplies par le client sur client.avisdoc.fr ; AvisDoc les complète ici (IDEL) ou les remplit
 // à sa place. Petite table : chargée une fois, gardée en mémoire.
 import { useEffect, useState } from "react";

@@ -120,6 +120,18 @@ export interface ReqJourneeSuivi {
   crRappels: number;
 }
 
+/** Journée tenue avant la plateforme, rattachée à l'inscription (table journees_historique). */
+export interface ReqJourneeHistorique {
+  id: string;
+  date: string;
+  client: string;
+  lieu: string;
+  requis: string | null;
+  patientsVus: number | null;
+  places: number | null;
+  patientsIncertain: boolean;
+}
+
 export interface ReqQuizTentative {
   id: string;
   at: string;
@@ -143,6 +155,8 @@ export interface ReqDossier {
   contrats: ReqContrat[];
   historique: ReqHistoriqueItem[];
   journees: ReqJourneeSuivi[];
+  /** Journées avant la plateforme (historique reconstitué). */
+  historiques: ReqJourneeHistorique[];
   quiz: ReqQuizTentative[];
 }
 

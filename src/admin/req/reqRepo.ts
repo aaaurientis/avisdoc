@@ -134,7 +134,7 @@ export const reqRepo = {
 
   /** Dossier complet d'une inscription (fiche A2). */
   async dossier(id: string): Promise<ReqDossier> {
-    const [insRes, pieceRes, contratRes, histRes, journeesRes, quizRes] = await Promise.all([
+    const [insRes, pieceRes, contratRes, histRes, journeesRes, quizRes, historiquesRes] = await Promise.all([
       sb.from("req_inscriptions").select("*").eq("id", id).maybeSingle(),
       sb.from("req_pieces").select("*").eq("inscription_id", id)
         .order("type", { ascending: true }).order("version", { ascending: false }),
@@ -146,6 +146,9 @@ export const reqRepo = {
       sb.from("req_journees").select("*").eq("inscription_id", id).order("date", { ascending: false }),
       sb.from("req_quiz_tentatives").select("id, at, score, total, reussi").eq("inscription_id", id)
         .order("at", { ascending: false }),
+      // Journées avant la plateforme (migration 0104) : vides tant qu'elle n'est pas appliquée.
+      sb.from("journees_historique").select("id, date, client, lieu, code_postal, requis, patients_vus, places, patients_incertain")
+        .eq("inscription_id", id).order("date", { ascending: false }),
     ]);
     if (insRes.error) throw insRes.error;
     if (!insRes.data) throw new Error("Inscription introuvable.");
@@ -164,6 +167,16 @@ export const reqRepo = {
         cr: r.cr ?? null,
         crLe: r.cr_le ?? null,
         crRappels: r.cr_rappels ?? 0,
+      })),
+      historiques: (historiquesRes.data ?? []).map((r: any) => ({
+        id: r.id,
+        date: r.date,
+        client: r.client,
+        lieu: [r.lieu, r.code_postal].filter(Boolean).join(" "),
+        requis: r.requis ?? null,
+        patientsVus: r.patients_vus ?? null,
+        places: r.places ?? null,
+        patientsIncertain: !!r.patients_incertain,
       })),
       quiz: (quizRes.data ?? []).map((r: any) => ({ id: r.id, at: r.at, score: r.score, total: r.total, reussi: !!r.reussi })),
     };
