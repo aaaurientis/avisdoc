@@ -96,7 +96,7 @@ function Chiffre({ titre, valeur, precision }: { titre: string; valeur: string; 
     // l'écran et il ne restait rien pour la liste, qui est l'essentiel.
     <Card className="p-2.5 sm:p-4">
       <SectionLabel className="text-[10px] sm:text-[11px]">{titre}</SectionLabel>
-      <div className="mt-0.5 font-display text-lg font-semibold text-avisdoc-ink sm:mt-1 sm:text-2xl">{valeur}</div>
+      <div className="mt-0.5 text-lg font-bold text-avisdoc-ink sm:mt-1.5 sm:text-[26px] sm:leading-none">{valeur}</div>
       {precision && <div className="mt-0.5 hidden text-[11.5px] text-muted-foreground sm:block">{precision}</div>}
     </Card>
   );

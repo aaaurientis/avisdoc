@@ -233,7 +233,7 @@ function Kpi({ label, valeur, pied }: { label: string; valeur: string; pied: str
   return (
     <Card className="p-5">
       <SectionLabel>{label}</SectionLabel>
-      <div className="mt-2 font-display text-[30px] font-bold text-avisdoc-ink">{valeur}</div>
+      <div className="mt-2 text-[30px] font-bold leading-none text-avisdoc-ink">{valeur}</div>
       <div className="mt-1 truncate text-[12.5px] text-muted-foreground">{pied}</div>
     </Card>
   );
@@ -243,7 +243,7 @@ function Mesure({ label, valeur }: { label: string; valeur: string }) {
   return (
     <div className="rounded-xl border border-border px-4 py-3">
       <div className="text-[11.5px] font-semibold text-muted-foreground">{label}</div>
-      <div className="mt-1 font-display text-[22px] font-bold text-avisdoc-ink">{valeur}</div>
+      <div className="mt-1 text-[22px] font-bold leading-none text-avisdoc-ink">{valeur}</div>
     </div>
   );
 }

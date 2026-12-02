@@ -100,7 +100,7 @@ export default function VeilleCpr() {
         {tuiles.map((t) => (
           <Card key={t.label} className="px-5 py-4">
             <p className="text-[12px] font-bold text-muted-foreground">{t.label}</p>
-            <p className="mt-1 font-display text-2xl font-semibold text-avisdoc-ink">{dollars(t.valeur)}</p>
+            <p className="mt-1 text-[26px] font-bold leading-none text-avisdoc-ink">{dollars(t.valeur)}</p>
           </Card>
         ))}
       </div>
@@ -128,7 +128,7 @@ export default function VeilleCpr() {
         </Card>
         <Card className="px-5 py-4">
           <SectionLabel>Recherches Linkup prévues ce mois-ci</SectionLabel>
-          <p className="mt-2 font-display text-2xl font-semibold text-avisdoc-ink">
+          <p className="mt-2 text-[26px] font-bold leading-none text-avisdoc-ink">
             {cpr.linkup_mois.toLocaleString("fr-FR")} <span className="text-[14px] font-bold text-muted-foreground">/ {PLAFOND_LINKUP.toLocaleString("fr-FR")}</span>
           </p>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">

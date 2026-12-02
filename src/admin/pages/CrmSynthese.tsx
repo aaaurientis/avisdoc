@@ -39,7 +39,7 @@ export default function CrmSynthese() {
   const Chiffre = ({ titre, n, sous, vers }: { titre: string; n: number | string; sous: string; vers: string }) => (
     <Link to={vers} className="rounded-2xl border border-border bg-card p-5 hover:border-avisdoc-ink">
       <p className="text-[13px] font-semibold text-muted-foreground">{titre}</p>
-      <p className="mt-1 font-display text-3xl font-semibold text-avisdoc-ink">{n}</p>
+      <p className="mt-1.5 text-[30px] font-bold leading-none text-avisdoc-ink">{n}</p>
       <p className="text-[12px] text-muted-foreground">{sous}</p>
     </Link>
   );
