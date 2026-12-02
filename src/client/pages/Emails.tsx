@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import emailsData from "../data/emails.json";
 import { PageHeader } from "../../admin/components/ui";
+import { journeesRepo, type JourneeClient } from "../lib/journees";
+import { avecPartenaire, partenaireDe } from "../lib/partenaire";
+
+const dateFr = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 interface EmailOption { id: string; angle: string; objet: string; corps: string[] }
 interface Sequence { id: string; libelle: string; envoi: string; options: EmailOption[] }
@@ -15,7 +20,7 @@ interface EmailsData {
 const DATA = emailsData as unknown as EmailsData;
 const LIBELLES: Record<string, string> = {
   "{{date}}": "Date", "{{lieu}}": "Lieu", "{{lien}}": "Lien d'inscription (facultatif)",
-  "{{entreprise}}": "Entreprise", "{{signature}}": "Signature",
+  "{{entreprise}}": "Société visitée", "{{signature}}": "Signature",
 };
 
 export function Emails({ entreprise }: { entreprise: string }) {
@@ -29,8 +34,35 @@ export function Emails({ entreprise }: { entreprise: string }) {
   });
   const [copie, setCopie] = useState<string | null>(null);
   const [ouverts, setOuverts] = useState<Set<string>>(new Set());
+  const [aVenir, setAVenir] = useState<JourneeClient[] | null>(null);
+  const [journee, setJournee] = useState("");
+
+  // Date et lieu : repris des journées à venir (première sélectionnée d'office).
+  useEffect(() => {
+    journeesRepo.liste()
+      .then((d) => {
+        const js = d.journees.filter((j) => !j.passee);
+        setAVenir(js);
+        if (js[0]) choisir(js[0]);
+      })
+      .catch(() => setAVenir([]));
+  }, []);
+
+  function choisir(j: JourneeClient | undefined) {
+    setJournee(j?.cle ?? "");
+    if (!j) return;
+    const visitee = String(j.fiche?.societeVisitee ?? "").trim();
+    setValeurs((v) => ({
+      ...v,
+      ...("{{entreprise}}" in v ? { "{{entreprise}}": visitee || entreprise } : {}),
+      ...("{{date}}" in v ? { "{{date}}": dateFr(j.date) } : {}),
+      ...("{{lieu}}" in v ? { "{{lieu}}": [j.salle, j.lieu].filter(Boolean).join(", ") } : {}),
+    }));
+  }
 
   const lien = valeurs["{{lien}}"] || "";
+  // Partenaire en indirect : la société visitée n'est pas le titulaire de l'espace.
+  const partenaire = partenaireDe(valeurs["{{entreprise}}"] ?? "", entreprise);
 
   function substituer(t: string): string {
     let out = t;
@@ -39,11 +71,11 @@ export function Emails({ entreprise }: { entreprise: string }) {
       const remplacement = val || (token === "{{lien}}" ? "" : token);
       out = out.split(token).join(remplacement);
     }
-    return out;
+    return avecPartenaire(out, partenaire);
   }
   const tableau = useMemo(
     () => DATA.tableau_pratique.map(([k, v]) => [substituer(k), substituer(v)] as [string, string]),
-    [valeurs],
+    [valeurs, partenaire],
   );
 
   // Rendu d'un e-mail : objet, lignes de corps (avec marqueur TABLEAU) et texte de copie.
@@ -80,6 +112,23 @@ export function Emails({ entreprise }: { entreprise: string }) {
 
       {/* Champs à substituer (partagés par tous les e-mails) */}
       <div className="mb-6 rounded-xl border border-border bg-card p-4">
+        <label className="mb-3 block text-sm">
+          <span className="text-muted-foreground">Journée (renseigne la date et le lieu)</span>
+          <select
+            value={journee}
+            onChange={(e) => choisir(aVenir?.find((j) => j.cle === e.target.value))}
+            disabled={!aVenir?.length}
+            className="mt-1 w-full rounded-xl border border-border bg-card px-2.5 py-1.5 text-sm outline-none focus:border-avisdoc-teal disabled:opacity-60"
+          >
+            {aVenir === null && <option value="">Chargement des journées…</option>}
+            {aVenir?.length === 0 && <option value="">Aucune journée à venir — saisissez la date et le lieu</option>}
+            {aVenir?.map((j) => (
+              <option key={j.cle} value={j.cle}>
+                {dateFr(j.date)}{j.lieu ? ` · ${j.lieu}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {tokens.map((t) => (
             <label key={t} className="block text-sm">
@@ -89,6 +138,11 @@ export function Emails({ entreprise }: { entreprise: string }) {
             </label>
           ))}
         </div>
+        {partenaire && (
+          <p className="mt-3 text-[12.5px] text-muted-foreground">
+            Les e-mails mentionnent « en partenariat avec <span className="font-semibold text-avisdoc-ink">{partenaire} et AvisDoc</span> ».
+          </p>
+        )}
       </div>
 
       {/* Tous les e-mails, à la suite, message dépliable */}

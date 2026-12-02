@@ -1,0 +1,15 @@
+# Espace client (client.avisdoc.fr) — Journées et fiche logistique
+
+Onglet **Journées** : calendrier, journées à venir (fiche logistique à remplir), journées passées
+avec leurs chiffres (avis rendus, répartition des recommandations au-delà de 10 dossiers — AIPD —,
+délai médian). Le logo du client s'affiche dans la barre latérale.
+
+- Fonction `client-journees` (actions `liste`, `fiche`, `logo`) : lit la dernière extraction S3
+  (mêmes secrets que `journees-s3`) et garde les lignes dont la colonne **Client** correspond au
+  nom de l'espace (même nom, ou l'un contient l'autre, sans accents ni forme juridique).
+- Fiche logistique : modèle « Fiche logistique établissement » v1.0
+  (`supabase/functions/_shared/fiche-logistique.ts`), table `admin_journee_logistique`
+  (migration `0103_journee_logistique.sql`), une fiche par journée (clé date|client|lieu).
+  Le client remplit les journées à venir ; AvisDoc complète l'IDEL dans le Hub (détail d'une
+  journée, Statistiques › Journées), où la fiche remplace le détail venu de l'extraction.
+- E-mails de campagne : la date et le lieu sont repris de la journée à venir choisie.
