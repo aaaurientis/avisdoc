@@ -240,6 +240,14 @@ export const reqRepo = {
     if (error) throw error;
   },
 
+  /** Marque la vidéo de formation comme vue (forçage par l'équipe). */
+  async validerVideo(id: string): Promise<void> {
+    const { error } = await sb.functions.invoke("inscription-action", {
+      body: { id, action: "valider_video" },
+    });
+    if (error) throw new Error(await messageServeur(error));
+  },
+
   /** Réinitialise un dossier (refusé/clôturé) : repart à zéro (état « invitee »). */
   async reinitialiser(id: string): Promise<void> {
     const { error } = await sb.functions.invoke("inscription-action", {

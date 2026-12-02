@@ -341,6 +341,7 @@ const ACTION_HISTORIQUE: Record<string, string> = {
   contrat_bloque: "Contrat bloqué",
   contrat_echec: "Échec de l'envoi du contrat",
   formation_video_vue: "Vidéo de formation vue",
+  formation_video_validee: "Vidéo de formation validée par l'équipe",
   formation_terminee: "Formation terminée",
   quiz_reussi: "Quiz réussi",
   quiz_echoue: "Quiz échoué",
@@ -424,6 +425,26 @@ export default function Fiche() {
     } catch (e) {
       console.error(e);
       toast.error("La réactivation a échoué.");
+    }
+  };
+
+  const validerVideo = async () => {
+    if (!id || !dossier) return;
+    const ok = await confirmer({
+      titre: "Valider la vidéo de formation ?",
+      message: `La vidéo sera marquée comme vue pour ${dossier.inscription.prenom} ${dossier.inscription.nom}, comme si elle l'avait regardée en entier. Le quiz reste à réussir.`,
+      action: "Valider la vidéo",
+    });
+    if (!ok) return;
+    setOccupe(true);
+    try {
+      await reqRepo.validerVideo(id);
+      toast.success("Vidéo de formation validée.");
+      await charger();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Validation impossible.");
+    } finally {
+      setOccupe(false);
     }
   };
 
@@ -571,7 +592,11 @@ export default function Fiche() {
       bouton: possible.renvoyer ? { label: "Renvoyer le lien", onClick: () => void renvoyer(), disabled: occupe } : undefined,
     };
   } else if (dossierFait && !formationFaite) {
-    prochaine = { titre: "En attente : le requérant doit regarder la vidéo de formation", detail: `Vue à ${i.formationVideoCouverture ?? 0} % pour l'instant.` };
+    prochaine = {
+      titre: "En attente : le requérant doit regarder la vidéo de formation",
+      detail: `Vue à ${i.formationVideoCouverture ?? 0} % pour l'instant.`,
+      bouton: i.formationVideoVueLe ? undefined : { label: "Valider la vidéo", onClick: () => void validerVideo(), disabled: occupe },
+    };
   } else if (dossierFait && !quizFait) {
     prochaine = { titre: "En attente : le requérant doit réussir le quiz", detail: i.quizTentatives ? `${i.quizTentatives} essai(s), meilleur score ${i.quizScore}/${i.quizTotal}.` : "Pas encore passé." };
   } else if (i.etat === "contrat_envoye") {
@@ -776,7 +801,20 @@ export default function Fiche() {
           </Card>
 
           <Card className="p-5">
-            <SectionLabel className="mb-3">Formation et quiz</SectionLabel>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <SectionLabel className="mb-0">Formation et quiz</SectionLabel>
+              {formationEnLigne() && !i.formationVideoVueLe && !terminal && (
+                <button
+                  type="button"
+                  onClick={() => void validerVideo()}
+                  disabled={occupe}
+                  title="Marquer la vidéo comme vue, par exemple si le requérant l'a suivie en présentiel"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-[12px] font-semibold text-avisdoc-ink transition-colors hover:bg-muted disabled:opacity-50"
+                >
+                  <CheckCircle2 className="size-3.5" /> Valider la vidéo
+                </button>
+              )}
+            </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <Indicateur
                 titre="Vidéo de formation"
