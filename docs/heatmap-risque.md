@@ -80,6 +80,26 @@ avec une option pour voir le **risque** seul.
   plafonné à 60 km), en 9 classes de même effectif ; **Risque** = ratio de ×0,5 à ×2.
 - UV : pas encore de donnée ; la latitude sert d'approximation.
 
+## Validation externe (registres des cancers)
+
+- Référence : incidence du mélanome de la peau des registres Francim, 2018-2022 (INCa, data.gouv.fr, jeu
+  `67471ec9ef258604e8dd3e86`), 17 départements de métropole, recopiée dans `src/admin/lib/registres.ts`.
+- Carte « Validation externe » de la page Zones à risque : pour chaque département à registre, l'incidence
+  brute et standardisée (rapportées à la moyenne), le risque moyen prédit par le modèle (pondéré par les
+  15 ans ou plus) et le ratio lissé des avis ; corrélation de rang de Spearman et seuil du hasard (5 %).
+- Ce qu'on peut en attendre : un avis positif est une lésion suspecte, pas un mélanome confirmé ; les
+  journées ne dépistent qu'une faible part de la population d'un département. Une corrélation positive
+  conforte le modèle, une absence de corrélation sur peu de départements ne l'invalide pas.
+- Points de la littérature à confronter aux effets appris :
+  - le mélanome suit surtout l'exposition solaire **intermittente** (loisirs, vacances, coups de soleil) et
+    est plus fréquent chez les catégories aisées ; l'exposition **professionnelle** chronique (agriculteurs,
+    BTP) pèse surtout sur les carcinomes cutanés (épidermoïdes). Un effet « agriculteurs » fort dans nos avis
+    peut donc refléter les carcinomes et les kératoses plus que le mélanome ;
+  - l'incidence n'est pas un simple gradient nord-sud : dans les registres, l'Isère et la Haute-Vienne sont
+    les plus hautes, l'Hérault sous la moyenne. La latitude est une approximation faible des UV ;
+  - l'incidence brute augmente fortement avec l'âge : sans l'âge des patients, l'effet « retraités » du modèle
+    mêle âge et exposition.
+
 ## Limites
 
 - Volumes : quelques milliers d'avis. Estimation à la commune ou au département ; l'IRIS sert
