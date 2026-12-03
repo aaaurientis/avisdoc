@@ -86,14 +86,11 @@ function Contenu() {
   const [communes, setCommunes] = useState<Commune[] | null>(null);
   const [erreurCommunes, setErreurCommunes] = useState("");
   const [dermatos, setDermatos] = useState<{ lat: number; lng: number }[]>([]);
-  const [chargement, setChargement] = useState<{ fait: number; total: number; nom: string } | null>(null);
+  const [chargement, setChargement] = useState<{ fait: number; total: number; nom: string; erreurs: { code: string; message: string }[] } | null>(null);
   const [departements, setDepartements] = useState<Departement[]>([]);
   const lireCommunes = (forcer = false) =>
     toutesLesCommunes(forcer)
-      .then((c) => {
-        setCommunes(c);
-        setErreurCommunes("");
-      })
+      .then(setCommunes)
       .catch((e) => setErreurCommunes((e as Error).message));
   useEffect(() => {
     lireCommunes();
@@ -106,12 +103,16 @@ function Contenu() {
   }, []);
   /** Calcul global : charge les communes des départements (manquants, ou tous), puis relit. */
   const chargerCommunes = async (tous: boolean) => {
-    setChargement({ fait: 0, total: 1, nom: "" });
+    setChargement({ fait: 0, total: 1, nom: "", erreurs: [] });
+    setErreurCommunes("");
     try {
-      const erreurs = await chargerFrance((fait, total, nom) => setChargement({ fait, total, nom }), !tous);
-      if (erreurs.length)
-        setErreurCommunes(`Départements non chargés : ${erreurs.map((e) => e.code).join(", ")} — ${erreurs[0].message}. Relancez « Recalculer » : seuls ceux-là seront rechargés.`);
+      const erreurs = await chargerFrance((fait, total, nom, e) => setChargement({ fait, total, nom, erreurs: [...e] }), !tous);
+      // Relire d'abord : le message d'erreur doit rester affiché après.
       await lireCommunes(true);
+      if (erreurs.length) {
+        const causes = [...new Set(erreurs.map((e) => e.message))].slice(0, 3).join(" ; ");
+        setErreurCommunes(`Départements non chargés : ${erreurs.map((e) => e.code).join(", ")} — ${causes}.`);
+      }
     } catch (e) {
       setErreurCommunes((e as Error).message);
     } finally {
@@ -333,7 +334,7 @@ function CarteRisque({
   extrapolation: Extrapolation | null;
   lieux: { lat: number; lng: number }[];
   departements: Departement[];
-  chargement: { fait: number; total: number; nom: string } | null;
+  chargement: { fait: number; total: number; nom: string; erreurs: { code: string; message: string }[] } | null;
   erreur: string;
   charger: (tous: boolean) => void;
 }) {
@@ -430,6 +431,12 @@ function CarteRisque({
               <Loader2 className="size-4 animate-spin" />
               Profil INSEE des communes : {chargement.nom || "lecture"} ({chargement.fait}/{chargement.total})… L'API de l'INSEE est limitée à 30 appels
               par minute : comptez une quinzaine de minutes pour la France entière, à faire une fois. Gardez la page ouverte.
+              {chargement.erreurs.length > 0 && (
+                <span className="text-avisdoc-coral">
+                  {" "}
+                  {chargement.erreurs.length} en erreur ({chargement.erreurs.map((e) => e.code).join(", ")}) : {chargement.erreurs[chargement.erreurs.length - 1].message}
+                </span>
+              )}
             </div>
           ) : (
             <>
