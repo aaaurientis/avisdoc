@@ -16,8 +16,8 @@ import { affichageStats } from "../../lib/masquage";
 import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
-import { chargerFrance, toutesLesCommunes } from "../../data/communesRepo";
-import { tousLesLieux } from "../../data/rppsDermatosRepo";
+import { chargerFrance, contoursDepartements, toutesLesCommunes, type Departement } from "../../data/communesRepo";
+import { NB_DEPARTEMENTS, tousLesLieux } from "../../data/rppsDermatosRepo";
 import CarteCommunes from "./CarteCommunes";
 import { cn } from "@/lib/utils";
 import NomPro from "../../components/NomPro";
@@ -87,6 +87,7 @@ function Contenu() {
   const [erreurCommunes, setErreurCommunes] = useState("");
   const [dermatos, setDermatos] = useState<{ lat: number; lng: number }[]>([]);
   const [chargement, setChargement] = useState<{ fait: number; total: number; nom: string } | null>(null);
+  const [departements, setDepartements] = useState<Departement[]>([]);
   const lireCommunes = (forcer = false) =>
     toutesLesCommunes(forcer)
       .then((c) => {
@@ -96,6 +97,9 @@ function Contenu() {
       .catch((e) => setErreurCommunes((e as Error).message));
   useEffect(() => {
     lireCommunes();
+    contoursDepartements()
+      .then(setDepartements)
+      .catch(() => setDepartements([]));
     tousLesLieux()
       .then((l) => setDermatos(l.filter((d) => d.lat !== null && d.lng !== null) as { lat: number; lng: number }[]))
       .catch(() => setDermatos([]));
@@ -105,7 +109,8 @@ function Contenu() {
     setChargement({ fait: 0, total: 1, nom: "" });
     try {
       const erreurs = await chargerFrance((fait, total, nom) => setChargement({ fait, total, nom }), !tous);
-      if (erreurs.length) setErreurCommunes(`Départements non chargés : ${erreurs.join(", ")} (relancez « Recalculer »).`);
+      if (erreurs.length)
+        setErreurCommunes(`Départements non chargés : ${erreurs.map((e) => e.code).join(", ")} — ${erreurs[0].message}. Relancez « Recalculer » : seuls ceux-là seront rechargés.`);
       await lireCommunes(true);
     } catch (e) {
       setErreurCommunes((e as Error).message);
@@ -269,6 +274,7 @@ function Contenu() {
             communes={communes}
             extrapolation={extrapolation}
             lieux={donnees.lieux}
+            departements={departements}
             chargement={chargement}
             erreur={erreurCommunes}
             charger={chargerCommunes}
@@ -318,6 +324,7 @@ function CarteRisque({
   communes,
   extrapolation,
   lieux,
+  departements,
   chargement,
   erreur,
   charger,
@@ -325,6 +332,7 @@ function CarteRisque({
   communes: Commune[] | null;
   extrapolation: Extrapolation | null;
   lieux: { lat: number; lng: number }[];
+  departements: Departement[];
   chargement: { fait: number; total: number; nom: string } | null;
   erreur: string;
   charger: (tous: boolean) => void;
@@ -442,12 +450,13 @@ function CarteRisque({
   }
 
   const v = extrapolation?.validation;
+  const depsCharges = new Set(communes.map((c) => c.dep)).size;
   return (
     <>
       <Card className="mb-6 overflow-hidden">
         {enTete}
         {extrapolation ? (
-          <CarteCommunes communes={communes} couleur={couleur} infobulle={infobulle} points={lieux} />
+          <CarteCommunes communes={communes} couleur={couleur} infobulle={infobulle} points={lieux} departements={departements} />
         ) : (
           <p className="p-5 text-sm text-muted-foreground">Aucun avis rattaché à une commune sur cette période.</p>
         )}
@@ -468,6 +477,11 @@ function CarteRisque({
             </span>
           )}
           {erreur && <span className="text-avisdoc-coral">{erreur}</span>}
+          {depsCharges < NB_DEPARTEMENTS && (
+            <button type="button" onClick={() => charger(false)} className="font-semibold text-avisdoc-coral underline-offset-2 hover:underline">
+              {depsCharges}/{NB_DEPARTEMENTS} départements chargés : charger les manquants
+            </button>
+          )}
           <button type="button" onClick={() => charger(true)} className="ml-auto underline-offset-2 hover:underline" title="Relit le profil INSEE de toutes les communes (une quinzaine de minutes)">
             Recharger toutes les communes
           </button>

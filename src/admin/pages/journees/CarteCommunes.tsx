@@ -27,10 +27,12 @@ export interface CarteCommunesProps {
   infobulle: (c: Commune) => string[];
   /** Lieux des journées (petits points). */
   points?: { lat: number; lng: number }[];
+  /** Départements : fond gris (y compris là où les communes manquent) et limites tracées par-dessus. */
+  departements?: { code: string; anneaux: Commune["anneaux"] }[];
   hauteur?: number;
 }
 
-export default function CarteCommunes({ communes, couleur, infobulle, points = [], hauteur = 560 }: CarteCommunesProps) {
+export default function CarteCommunes({ communes, couleur, infobulle, points = [], departements = [], hauteur = 560 }: CarteCommunesProps) {
   const boiteRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const calqueRef = useRef<HTMLCanvasElement>(null);
@@ -54,6 +56,18 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
       }),
     [metro],
   );
+  // Fond et limites des départements de métropole (une seule forme).
+  const fond = useMemo(() => {
+    const p = new Path2D();
+    for (const d of departements) {
+      if (d.code.length !== 2) continue;
+      for (const a of d.anneaux) {
+        a.forEach(([lng, lat], k) => (k ? p.lineTo(lng * K, -lat) : p.moveTo(lng * K, -lat)));
+        p.closePath();
+      }
+    }
+    return p;
+  }, [departements]);
   const couleurs = useMemo(() => metro.map((c) => couleur(c) ?? SANS_VALEUR), [metro, couleur]);
   // Une forme par couleur.
   const parCouleur = useMemo(() => {
@@ -95,6 +109,8 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.setTransform(dpr * vue.s, 0, 0, dpr * vue.s, dpr * vue.tx, dpr * vue.ty);
+    ctx.fillStyle = "#eeeeee";
+    ctx.fill(fond);
     // Trait de la même couleur : pas de liseré blanc entre communes voisines.
     ctx.lineWidth = 0.7 / vue.s;
     ctx.lineJoin = "round";
@@ -104,8 +120,15 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
       ctx.fill(p);
       ctx.stroke(p);
     }
+    // Limites des départements par-dessus les communes.
+    ctx.lineWidth = 1 / vue.s;
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.stroke(fond);
+    ctx.lineWidth = 0.5 / vue.s;
+    ctx.strokeStyle = "rgba(29,36,51,0.35)";
+    ctx.stroke(fond);
     if (pickRef.current) pickRef.current.aJour = false;
-  }, [vue, largeur, hauteur, parCouleur]);
+  }, [vue, largeur, hauteur, parCouleur, fond]);
 
   // Calque léger : commune survolée et lieux des journées (redessiné sans repeindre les communes).
   useEffect(() => {

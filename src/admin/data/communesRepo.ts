@@ -28,22 +28,35 @@ export async function chargerCommunes(code: string): Promise<number> {
 }
 
 /**
- * Le calcul global : charge les départements (tous, ou seulement ceux qui manquent), un par un.
- * Renvoie les départements en erreur.
+ * Le calcul global : charge les départements (tous, ou seulement ceux qui manquent), un par un, puis
+ * réessaie une fois ceux en erreur après une pause (quota de l'API INSEE). Renvoie ceux qui restent en erreur.
  */
-export async function chargerFrance(suivre: (fait: number, total: number, nom: string) => void, seulementManquants: boolean): Promise<string[]> {
+export async function chargerFrance(
+  suivre: (fait: number, total: number, nom: string) => void,
+  seulementManquants: boolean,
+): Promise<{ code: string; message: string }[]> {
   const charges = seulementManquants ? await departementsCommunes() : new Map();
   const codes = Object.keys(DEPARTEMENTS).filter((d) => !charges.has(d));
-  const erreurs: string[] = [];
-  for (const [i, d] of codes.entries()) {
-    suivre(i, codes.length, DEPARTEMENTS[d]);
-    try {
-      await chargerCommunes(d);
-    } catch {
-      erreurs.push(d);
+  let erreurs: { code: string; message: string }[] = [];
+  const passe = async (liste: string[], total: number, decalage: number) => {
+    const out: { code: string; message: string }[] = [];
+    for (const [i, d] of liste.entries()) {
+      suivre(decalage + i, total, DEPARTEMENTS[d]);
+      try {
+        await chargerCommunes(d);
+      } catch (e) {
+        out.push({ code: d, message: (e as Error).message });
+      }
     }
+    return out;
+  };
+  erreurs = await passe(codes, codes.length, 0);
+  if (erreurs.length) {
+    suivre(codes.length, codes.length + erreurs.length, "pause d'une minute avant de réessayer");
+    await new Promise((r) => setTimeout(r, 60_000));
+    erreurs = await passe(erreurs.map((e) => e.code), codes.length + erreurs.length, codes.length);
   }
-  suivre(codes.length, codes.length, "");
+  suivre(1, 1, "");
   if (codes.length) memoire = null;
   return erreurs;
 }
@@ -104,4 +117,33 @@ function versCommune(r: any): Commune {
     revenu: n(r.revenu_median),
     anneaux: decoderContour(r.contour),
   };
+}
+
+export interface Departement {
+  code: string;
+  nom: string;
+  anneaux: Commune["anneaux"];
+}
+
+const CLE_DEPARTEMENTS = "avisdoc.contours-departements.v1";
+
+/** Contours des départements (fond de carte) : gardés dans le navigateur. */
+export async function contoursDepartements(): Promise<Departement[]> {
+  let brut: { code: string; nom: string; contour: string | null }[] | null = null;
+  try {
+    brut = JSON.parse(localStorage.getItem(CLE_DEPARTEMENTS) ?? "null");
+  } catch {
+    brut = null;
+  }
+  if (!brut?.length) {
+    const { data, error } = await sb.functions.invoke("profil-communes", { body: { action: "departements" } });
+    if (error) throw new Error(await messageErreurFonction(error));
+    brut = (data as { departements?: typeof brut })?.departements ?? [];
+    try {
+      if (brut.length) localStorage.setItem(CLE_DEPARTEMENTS, JSON.stringify(brut));
+    } catch {
+      /* stockage plein : relu la prochaine fois */
+    }
+  }
+  return brut.map((d) => ({ code: d.code, nom: d.nom, anneaux: decoderContour(d.contour) }));
 }
