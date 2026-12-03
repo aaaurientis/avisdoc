@@ -1,23 +1,51 @@
 // Carte choroplèthe des communes de métropole (Statistiques › Zones à risque) : un canvas, sans fond
-// de carte. Les communes sont regroupées par couleur (une seule forme par classe : rapide même avec
-// 35 000 communes) ; un second canvas, hors écran, colore chaque commune d'une teinte unique pour
-// savoir laquelle est sous la souris. Molette ou boutons : zoom ; glisser : déplacer.
+// de carte. Les 35 000 communes sont tracées dans un worker (carteRendu.worker.ts), regroupées par
+// couleur, sans bloquer la page ; pendant un zoom ou un déplacement, la dernière image est seulement
+// agrandie ou décalée, puis remplacée dès que le worker a fini. La commune survolée est trouvée par
+// un index géographique (cases de 0,25°). Molette ou boutons : zoom ; glisser : déplacer.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { pointDansAnneau, type Commune } from "../../lib/extrapolation";
+import { chemins as cheminsDe, parCouleur, peindre, type Geometrie, type Message, type Reponse, type Vue } from "./carteRendu";
 
 const K = Math.cos((46.5 * Math.PI) / 180); // projection équirectangulaire centrée sur la France
 const BOITE = { x0: -5.3 * K, x1: 9.7 * K, y0: -51.2, y1: -41.3 };
 const SANS_VALEUR = "#e2e2e2";
+const CASE = 0.25; // degrés, index de survol
 
 const estMetropole = (c: Commune) => c.dep.length === 2 && c.anneaux.length > 0;
 
-interface Vue {
-  s: number;
-  tx: number;
-  ty: number;
+/** Contours à plat, projetés (x = lng × K, y = −lat). */
+function geometrie(formes: Commune["anneaux"][]): Geometrie {
+  let nA = 0;
+  let nP = 0;
+  for (const f of formes) {
+    nA += f.length;
+    for (const a of f) nP += a.length;
+  }
+  const points = new Float64Array(2 * nP);
+  const anneaux = new Uint32Array(nA + 1);
+  const debuts = new Uint32Array(formes.length + 1);
+  let iA = 0;
+  let iP = 0;
+  formes.forEach((f, i) => {
+    debuts[i] = iA;
+    for (const a of f) {
+      anneaux[iA++] = iP;
+      for (const [lng, lat] of a) {
+        points[2 * iP] = lng * K;
+        points[2 * iP + 1] = -lat;
+        iP++;
+      }
+    }
+  });
+  anneaux[iA] = iP;
+  debuts[formes.length] = iA;
+  return { points, anneaux, formes: debuts };
 }
+
+const workerPossible = () => typeof OffscreenCanvas !== "undefined" && typeof Worker !== "undefined" && "transferToImageBitmap" in OffscreenCanvas.prototype;
 
 export interface CarteCommunesProps {
   communes: Commune[];
@@ -36,49 +64,165 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
   const boiteRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const calqueRef = useRef<HTMLCanvasElement>(null);
-  const pickRef = useRef<{ canvas: HTMLCanvasElement; aJour: boolean } | null>(null);
   const [largeur, setLargeur] = useState(0);
   const [vue, setVue] = useState<Vue | null>(null);
   const [survol, setSurvol] = useState<{ i: number; x: number; y: number } | null>(null);
   const glisse = useRef<{ x: number; y: number; vue: Vue; bouge: boolean } | null>(null);
+  const cadre = useRef(0);
 
   const metro = useMemo(() => communes.filter(estMetropole), [communes]);
-  // Chemins en coordonnées projetées (calculés une fois).
-  const chemins = useMemo(
-    () =>
-      metro.map((c) => {
-        const p = new Path2D();
-        for (const a of c.anneaux) {
-          a.forEach(([lng, lat], k) => (k ? p.lineTo(lng * K, -lat) : p.moveTo(lng * K, -lat)));
-          p.closePath();
-        }
-        return p;
-      }),
-    [metro],
-  );
-  // Fond et limites des départements de métropole (une seule forme).
-  const fond = useMemo(() => {
-    const p = new Path2D();
-    for (const d of departements) {
-      if (d.code.length !== 2) continue;
-      for (const a of d.anneaux) {
-        a.forEach(([lng, lat], k) => (k ? p.lineTo(lng * K, -lat) : p.moveTo(lng * K, -lat)));
-        p.closePath();
+  const geoCommunes = useMemo(() => geometrie(metro.map((c) => c.anneaux)), [metro]);
+  const geoFond = useMemo(() => geometrie(departements.filter((d) => d.code.length === 2).map((d) => d.anneaux)), [departements]);
+  const { palette, indices } = useMemo(() => {
+    const palette: string[] = [];
+    const rang = new Map<string, number>();
+    const indices = new Uint16Array(metro.length);
+    metro.forEach((c, i) => {
+      const x = couleur(c) ?? SANS_VALEUR;
+      let k = rang.get(x);
+      if (k === undefined) rang.set(x, (k = palette.push(x) - 1));
+      indices[i] = k;
+    });
+    return { palette, indices };
+  }, [metro, couleur]);
+
+  // Index de survol : communes par case de 0,25°, d'après la boîte de leurs contours.
+  const index = useMemo(() => {
+    const m = new Map<string, number[]>();
+    metro.forEach((c, i) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const a of c.anneaux) for (const [lng, lat] of a) {
+        if (lng < x0) x0 = lng;
+        if (lng > x1) x1 = lng;
+        if (lat < y0) y0 = lat;
+        if (lat > y1) y1 = lat;
       }
-    }
-    return p;
-  }, [departements]);
-  const couleurs = useMemo(() => metro.map((c) => couleur(c) ?? SANS_VALEUR), [metro, couleur]);
-  // Une forme par couleur.
-  const parCouleur = useMemo(() => {
-    const m = new Map<string, Path2D>();
-    chemins.forEach((p, i) => {
-      let g = m.get(couleurs[i]);
-      if (!g) m.set(couleurs[i], (g = new Path2D()));
-      g.addPath(p);
+      for (let gx = Math.floor(x0 / CASE); gx <= Math.floor(x1 / CASE); gx++)
+        for (let gy = Math.floor(y0 / CASE); gy <= Math.floor(y1 / CASE); gy++) {
+          const k = `${gx}:${gy}`;
+          const l = m.get(k);
+          if (l) l.push(i);
+          else m.set(k, [i]);
+        }
     });
     return m;
-  }, [chemins, couleurs]);
+  }, [metro]);
+
+  // Moteur de rendu : le worker, ou à défaut le fil principal.
+  const moteur = useRef<{
+    worker: Worker | null;
+    local: { communes: Path2D[]; fond: Path2D | null; couleurs: Map<string, Path2D> } | null;
+    image: { image: CanvasImageSource; vue: Vue; version: number } | null;
+    enVol: boolean;
+    attente: boolean;
+    id: number;
+    version: number;
+  }>({ worker: null, local: null, image: null, enVol: false, attente: false, id: 0, version: 0 });
+  const vueRef = useRef<Vue | null>(null);
+  vueRef.current = vue;
+  const tailleRef = useRef({ largeur, hauteur });
+  tailleRef.current = { largeur, hauteur };
+
+  /** Affiche la dernière image, agrandie ou décalée vers la vue courante. */
+  const afficher = () => {
+    const cv = canvasRef.current;
+    const img = moteur.current.image;
+    const v = vueRef.current;
+    if (!cv || !v) return;
+    const ctx = cv.getContext("2d")!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!img) return;
+    const dpr = window.devicePixelRatio || 1;
+    const k = v.s / img.vue.s;
+    ctx.setTransform(k, 0, 0, k, dpr * (v.tx - img.vue.tx * k), dpr * (v.ty - img.vue.ty * k));
+    ctx.drawImage(img.image, 0, 0);
+  };
+
+  /** Demande une image nette de la vue courante (une seule à la fois ; la plus récente gagne). */
+  const demander = () => {
+    const m = moteur.current;
+    const v = vueRef.current;
+    const { largeur: w0, hauteur: h0 } = tailleRef.current;
+    if (!v || !w0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(w0 * dpr);
+    const h = Math.round(h0 * dpr);
+    if (m.worker) {
+      if (m.enVol) {
+        m.attente = true;
+        return;
+      }
+      m.enVol = true;
+      m.attente = false;
+      m.worker.postMessage({ type: "rendre", id: ++m.id, w, h, dpr, vue: v } satisfies Message);
+      return;
+    }
+    if (!m.local) return;
+    const off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    peindre(off.getContext("2d")!, w, h, v, dpr, m.local.couleurs, m.local.fond);
+    m.image = { image: off, vue: v, version: m.version };
+    afficher();
+  };
+
+  // Création du worker (ou repli sur le fil principal).
+  useEffect(() => {
+    const m = moteur.current;
+    if (workerPossible()) {
+      try {
+        const w = new Worker(new URL("./carteRendu.worker.ts", import.meta.url), { type: "module" });
+        w.onmessage = (e: MessageEvent<Reponse>) => {
+          m.enVol = false;
+          const ancienne = m.image?.image;
+          m.image = { image: e.data.image, vue: e.data.vue, version: m.version };
+          if (ancienne && "close" in ancienne) (ancienne as ImageBitmap).close();
+          afficher();
+          if (m.attente) demander();
+        };
+        m.worker = w;
+      } catch {
+        m.worker = null;
+      }
+    }
+    if (!m.worker) m.local = { communes: [], fond: null, couleurs: new Map() };
+    return () => {
+      m.worker?.terminate();
+      m.worker = null;
+      m.local = null;
+      m.image = null;
+      m.enVol = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Données envoyées au moteur, puis image redemandée.
+  useEffect(() => {
+    const m = moteur.current;
+    if (m.worker) m.worker.postMessage({ type: "communes", geometrie: geoCommunes } satisfies Message);
+    else if (m.local) m.local.communes = cheminsDe(geoCommunes);
+  }, [geoCommunes]);
+  useEffect(() => {
+    const m = moteur.current;
+    if (m.worker) m.worker.postMessage({ type: "fond", geometrie: geoFond } satisfies Message);
+    else if (m.local) {
+      const f = new Path2D();
+      for (const p of cheminsDe(geoFond)) f.addPath(p);
+      m.local.fond = f;
+    }
+    m.version++;
+    demander();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geoFond]);
+  useEffect(() => {
+    const m = moteur.current;
+    if (m.worker) m.worker.postMessage({ type: "couleurs", palette, indices } satisfies Message);
+    else if (m.local) m.local.couleurs = parCouleur(m.local.communes, palette, indices);
+    m.version++;
+    demander();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [palette, indices, geoCommunes]);
 
   // Largeur suivie ; vue ajustée à la France au premier affichage.
   useEffect(() => {
@@ -98,51 +242,48 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [largeur]);
 
-  // Dessin.
+  // Taille du canvas ; à chaque changement de vue : image agrandie tout de suite, image nette demandée.
+  const minuterie = useRef<number | undefined>(undefined);
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv || !vue || !largeur) return;
     const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.round(largeur * dpr);
-    cv.height = Math.round(hauteur * dpr);
-    const ctx = cv.getContext("2d")!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.setTransform(dpr * vue.s, 0, 0, dpr * vue.s, dpr * vue.tx, dpr * vue.ty);
-    ctx.fillStyle = "#eeeeee";
-    ctx.fill(fond);
-    // Trait de la même couleur : pas de liseré blanc entre communes voisines.
-    ctx.lineWidth = 0.7 / vue.s;
-    ctx.lineJoin = "round";
-    for (const [c, p] of parCouleur) {
-      ctx.fillStyle = c;
-      ctx.strokeStyle = c;
-      ctx.fill(p);
-      ctx.stroke(p);
+    const w = Math.round(largeur * dpr);
+    const h = Math.round(hauteur * dpr);
+    const redimensionne = cv.width !== w || cv.height !== h;
+    if (redimensionne) {
+      cv.width = w;
+      cv.height = h;
     }
-    // Limites des départements par-dessus les communes.
-    ctx.lineWidth = 1 / vue.s;
-    ctx.strokeStyle = "rgba(255,255,255,0.95)";
-    ctx.stroke(fond);
-    ctx.lineWidth = 0.5 / vue.s;
-    ctx.strokeStyle = "rgba(29,36,51,0.35)";
-    ctx.stroke(fond);
-    if (pickRef.current) pickRef.current.aJour = false;
-  }, [vue, largeur, hauteur, parCouleur, fond]);
+    afficher();
+    window.clearTimeout(minuterie.current);
+    // Worker : redemandé aussitôt (il ne bloque pas la page) ; fil principal : quand la carte s'arrête.
+    if (moteur.current.worker || redimensionne || !moteur.current.image) demander();
+    else minuterie.current = window.setTimeout(demander, 200);
+    return () => window.clearTimeout(minuterie.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vue, largeur, hauteur]);
 
   // Calque léger : commune survolée et lieux des journées (redessiné sans repeindre les communes).
+  const survolChemin = useMemo(() => (survol ? cheminsDe(geometrie([metro[survol.i]?.anneaux ?? []]))[0] : null), [survol?.i, metro]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cv = calqueRef.current;
     if (!cv || !vue || !largeur) return;
     const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.round(largeur * dpr);
-    cv.height = Math.round(hauteur * dpr);
+    const w = Math.round(largeur * dpr);
+    const h = Math.round(hauteur * dpr);
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
     const ctx = cv.getContext("2d")!;
-    if (survol && chemins[survol.i]) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (survolChemin) {
       ctx.setTransform(dpr * vue.s, 0, 0, dpr * vue.s, dpr * vue.tx, dpr * vue.ty);
       ctx.lineWidth = 2 / vue.s;
       ctx.strokeStyle = "#1d2433";
-      ctx.stroke(chemins[survol.i]);
+      ctx.stroke(survolChemin);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const p of points) {
@@ -156,34 +297,17 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
       ctx.fill();
       ctx.stroke();
     }
-  }, [vue, largeur, hauteur, chemins, points, survol]);
+  }, [vue, largeur, hauteur, survolChemin, points]);
 
-  /** L'indice de la commune sous un point de l'écran (canvas de repérage redessiné à la demande). */
+  /** L'indice de la commune sous un point de l'écran (index géographique, puis point dans le contour). */
   const communeEn = (x: number, y: number): number | null => {
-    if (!vue || !largeur) return null;
-    if (!pickRef.current) pickRef.current = { canvas: document.createElement("canvas"), aJour: false };
-    const pk = pickRef.current;
-    const ctx = pk.canvas.getContext("2d", { willReadFrequently: true })!;
-    if (!pk.aJour || pk.canvas.width !== largeur) {
-      pk.canvas.width = largeur;
-      pk.canvas.height = hauteur;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, largeur, hauteur);
-      ctx.setTransform(vue.s, 0, 0, vue.s, vue.tx, vue.ty);
-      chemins.forEach((p, i) => {
-        const id = i + 1;
-        ctx.fillStyle = `rgb(${id & 255},${(id >> 8) & 255},${(id >> 16) & 255})`;
-        ctx.fill(p);
-      });
-      pk.aJour = true;
-    }
-    const [r, g, b, a] = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
-    const id = r + (g << 8) + (b << 16);
-    if (a !== 255 || id <= 0 || id > chemins.length) return null;
-    // En bordure, l'anticrénelage mélange deux teintes : on vérifie que le point est bien dans la commune.
+    if (!vue) return null;
     const lng = (x - vue.tx) / vue.s / K;
     const lat = -(y - vue.ty) / vue.s;
-    return metro[id - 1].anneaux.some((an) => pointDansAnneau(lng, lat, an)) ? id - 1 : null;
+    for (const i of index.get(`${Math.floor(lng / CASE)}:${Math.floor(lat / CASE)}`) ?? []) {
+      if (metro[i].anneaux.some((an) => pointDansAnneau(lng, lat, an))) return i;
+    }
+    return null;
   };
 
   // Molette : zoom autour du curseur (écouteur non passif pour empêcher le défilement de la page).
@@ -235,8 +359,13 @@ export default function CarteCommunes({ communes, couleur, infobulle, points = [
               return;
             }
           }
-          const i = communeEn(p.x, p.y);
-          setSurvol(i === null ? null : { i, ...p });
+          // Une recherche par image affichée au plus, et pas pendant que la carte se redessine.
+          if (cadre.current) return;
+          cadre.current = requestAnimationFrame(() => {
+            cadre.current = 0;
+            const i = communeEn(p.x, p.y);
+            setSurvol((s) => (i === null ? null : s && s.i === i && Math.abs(s.x - p.x) + Math.abs(s.y - p.y) < 2 ? s : { i, ...p }));
+          });
         }}
         onPointerUp={() => (glisse.current = null)}
         onPointerLeave={() => {

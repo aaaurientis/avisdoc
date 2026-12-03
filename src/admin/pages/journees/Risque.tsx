@@ -310,7 +310,14 @@ function Bouton({ actif, onClick, titre, children }: { actif: boolean; onClick: 
   );
 }
 
-type Mode = "charge" | "risque";
+type Mode = "charge" | "risque" | "registres";
+
+/** Incidence des registres rapportée à la moyenne, par département (échelle ×0,75 – ×1,33). */
+const REGISTRE_PAR_DEP = (() => {
+  const moy = REGISTRES_MELANOME.reduce((s, g) => s + tauxStandardise(g), 0) / REGISTRES_MELANOME.length;
+  return new Map(REGISTRES_MELANOME.map((g) => [g.dep, { g, ratio: tauxStandardise(g) / moy }]));
+})();
+const couleurRegistre = (r: number) => couleurRatio(2 ** (Math.log(r) / Math.log(4 / 3)));
 
 /** Charge : 9 classes de même effectif, du plus clair au plus foncé. */
 const PALETTE_CHARGE = ["#fff3d4", "#fde0a5", "#fdc276", "#fb9d50", "#f4743a", "#e44d2c", "#c62f22", "#9c1a17", "#6d0f10"];
@@ -355,6 +362,10 @@ function CarteRisque({
     () => (c: Commune) => {
       const x = p?.get(c.code);
       if (!x) return null;
+      if (mode === "registres") {
+        const r = REGISTRE_PAR_DEP.get(c.dep);
+        return r ? couleurRegistre(r.ratio) : null;
+      }
       if (mode === "risque") return classeRisque(x.risque);
       return x.charge > 0 ? PALETTE_CHARGE[classeCharge(x.charge)] : null;
     },
@@ -363,6 +374,16 @@ function CarteRisque({
   );
   const infobulle = (c: Commune) => {
     const x = p?.get(c.code);
+    if (mode === "registres") {
+      const r = REGISTRE_PAR_DEP.get(c.dep);
+      if (!r) return ["Département sans registre des cancers"];
+      return [
+        `Registre ${r.g.nom} (${r.g.periode})`,
+        `Mélanome : ${fmt(tauxStandardise(r.g))} cas / 100 000 à âge égal (×${fmt(r.ratio)} la moyenne)`,
+        `${fmt(tauxBrut(r.g))} cas / 100 000 en brut`,
+        x ? `Modèle AvisDoc pour cette commune : risque ×${fmt(x.risque)}` : "",
+      ].filter(Boolean);
+    }
     if (!x) return ["Pas de données"];
     const lignes = [
       `${nombre(Math.round(c.pop15 ?? c.population ?? 0))} habitants de 15 ans ou plus`,
@@ -395,12 +416,21 @@ function CarteRisque({
             <Bouton actif={mode === "risque"} onClick={() => setMode("risque")} titre="Risque relatif par personne dépistée, à dermatologue et saison égaux">
               Risque
             </Bouton>
+            <Bouton actif={mode === "registres"} onClick={() => setMode("registres")} titre="Incidence du mélanome à âge égal mesurée par les registres des cancers (Francim 2018-2022), 17 départements">
+              Registres
+            </Bouton>
           </>
         )}
       </div>
       {extrapolation && (
         <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-          {mode === "risque" ? (
+          {mode === "registres" ? (
+            <>
+              ×0,75
+              <span className="h-2.5 w-28 rounded-full" style={{ background: `linear-gradient(to right, ${couleurRegistre(0.75)}, ${couleurRegistre(1)}, ${couleurRegistre(4 / 3)})` }} />
+              ×1,33 · gris : sans registre
+            </>
+          ) : mode === "risque" ? (
             <>
               ×0,5
               <span className="h-2.5 w-28 rounded-full" style={{ background: `linear-gradient(to right, ${couleurRatio(0.5)}, ${couleurRatio(1)}, ${couleurRatio(2)})` }} />
