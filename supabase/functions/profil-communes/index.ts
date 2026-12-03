@@ -39,12 +39,37 @@ async function cadencer(url: string) {
   appelsMelodi++;
 }
 
-/** GET JSON avec réessais (429 : quota dépassé, 5xx). */
+/** Message court d'une erreur réseau (sans l'URL, qui peut faire plusieurs kilo-octets). */
+const messageCourt = (url: string, e: unknown) => {
+  const m = String((e as Error)?.message ?? e);
+  const fin = m.lastIndexOf("): ");
+  return `${new URL(url).host} : ${(fin >= 0 ? m.slice(fin + 3) : m).slice(0, 160)}`;
+};
+
+/** GET JSON avec réessais (429 : quota dépassé, 5xx, réponse illisible). */
 async function lireJson(url: string): Promise<any> {
   for (let essai = 0; ; essai++) {
     await cadencer(url);
-    const r = await fetch(url, { headers: { Accept: "application/json" } });
-    if (r.ok) return await r.json();
+    let r: Response;
+    try {
+      // Réponse non compressée : certaines réponses compressées de l'INSEE sont refusées par Deno
+      // (« unexpected transfer-encoding parsed »).
+      r = await fetch(url, { headers: { Accept: "application/json", "Accept-Encoding": "identity" } });
+    } catch (e) {
+      if (essai < 2) {
+        await attendre(5_000 * (essai + 1));
+        continue;
+      }
+      throw new Error(messageCourt(url, e));
+    }
+    if (r.ok) {
+      try {
+        return await r.json();
+      } catch (e) {
+        if (essai < 2) continue;
+        throw new Error(messageCourt(url, e));
+      }
+    }
     if ((r.status === 429 || r.status >= 500) && essai < 4) {
       const apres = Number(r.headers.get("Retry-After"));
       await attendre(Number.isFinite(apres) && apres > 0 ? apres * 1000 : 10_000 * (essai + 1));
@@ -52,6 +77,17 @@ async function lireJson(url: string): Promise<any> {
     }
     const detail = (await r.text().catch(() => "")).slice(0, 160);
     throw new Error(`${new URL(url).host} : HTTP ${r.status}${detail ? ` (${detail})` : ""}`);
+  }
+}
+
+/** Observations d'un lot de communes ; en cas d'échec, le lot est coupé en deux (jusqu'à 20 communes). */
+async function observationsLot(lot: string[], url: (lot: string[]) => string): Promise<any[]> {
+  try {
+    return await observations(url(lot));
+  } catch (e) {
+    if (lot.length <= 20 || /HTTP 4\d\d/.test((e as Error).message)) throw e;
+    const m = Math.ceil(lot.length / 2);
+    return [...(await observationsLot(lot.slice(0, m), url)), ...(await observationsLot(lot.slice(m), url))];
   }
 }
 
@@ -72,8 +108,8 @@ async function observations(url: string): Promise<any[]> {
 async function recensement(codes: string[]) {
   for (const annee of ANNEES_RP) {
     const obs: any[] = [];
-    for (const lot of paquets(codes, 150)) {
-      obs.push(...(await observations(urlMelodi("DS_RP_POPULATION_COMP", lot, { SEX: "_T", AGE: "Y_GE15", RP_MEASURE: "POP", TIME_PERIOD: annee }, lot.length * 12 + 50))));
+    for (const lot of paquets(codes, 100)) {
+      obs.push(...(await observationsLot(lot, (l) => urlMelodi("DS_RP_POPULATION_COMP", l, { SEX: "_T", AGE: "Y_GE15", RP_MEASURE: "POP", TIME_PERIOD: annee }, l.length * 12 + 50))));
     }
     const profils = profilsRecensement(obs, annee);
     if (profils.size) return { annee: Number(annee), profils };
@@ -81,15 +117,19 @@ async function recensement(codes: string[]) {
   return { annee: null, profils: new Map<string, Record<string, number>>() };
 }
 
-/** Filosofi : niveau de vie médian (secret statistique : absent pour les petites communes). */
+/** Filosofi : niveau de vie médian (secret statistique : absent pour les petites communes). Facultatif : un échec n'arrête pas le département. */
 async function revenus(codes: string[]) {
-  for (const annee of ANNEES_REVENU) {
-    const obs: any[] = [];
-    for (const lot of paquets(codes, 300)) {
-      obs.push(...(await observations(urlMelodi("DS_FILOSOFI_CC", lot, { FILOSOFI_MEASURE: "MED_SL", TIME_PERIOD: annee }, lot.length * 2 + 50))));
+  try {
+    for (const annee of ANNEES_REVENU) {
+      const obs: any[] = [];
+      for (const lot of paquets(codes, 200)) {
+        obs.push(...(await observationsLot(lot, (l) => urlMelodi("DS_FILOSOFI_CC", l, { FILOSOFI_MEASURE: "MED_SL", TIME_PERIOD: annee }, l.length * 2 + 50))));
+      }
+      const r = revenusMedians(obs, annee);
+      if (r.size) return { annee: Number(annee), revenus: r };
     }
-    const r = revenusMedians(obs, annee);
-    if (r.size) return { annee: Number(annee), revenus: r };
+  } catch (e) {
+    console.error("revenus", e);
   }
   return { annee: null, revenus: new Map<string, number>() };
 }
