@@ -151,6 +151,7 @@ serve(async (req) => {
     const communes: any[] = await lireJson(
       `https://geo.api.gouv.fr/departements/${code}/communes?fields=code,nom,centre,population,surface,contour&format=json&geometry=contour`,
     );
+    if (!Array.isArray(communes) || !communes.length) throw new Error("geo.api.gouv.fr n'a renvoyé aucune commune");
     const codes = communes.map((c) => String(c.code));
     // L'un après l'autre : les appels Melodi restent sous la limite de 30 par minute.
     appelsMelodi = 0;

@@ -24,7 +24,10 @@ export async function departementsCommunes(): Promise<Map<string, { communes: nu
 export async function chargerCommunes(code: string): Promise<number> {
   const { data, error } = await sb.functions.invoke("profil-communes", { body: { action: "departement", code } });
   if (error) throw new Error(await messageErreurFonction(error));
-  return (data as { communes?: number })?.communes ?? 0;
+  const d = (data ?? {}) as { communes?: number; avec_rp?: number };
+  if (!d.communes) throw new Error("aucune commune renvoyée par geo.api.gouv.fr");
+  if (!d.avec_rp) throw new Error("recensement INSEE vide pour ce département");
+  return d.communes;
 }
 
 /**
@@ -32,16 +35,17 @@ export async function chargerCommunes(code: string): Promise<number> {
  * réessaie une fois ceux en erreur après une pause (quota de l'API INSEE). Renvoie ceux qui restent en erreur.
  */
 export async function chargerFrance(
-  suivre: (fait: number, total: number, nom: string) => void,
+  suivre: (fait: number, total: number, nom: string, erreurs: { code: string; message: string }[]) => void,
   seulementManquants: boolean,
 ): Promise<{ code: string; message: string }[]> {
+  // « Chargé » : des communes ET le recensement (un passage interrompu ne compte pas).
   const charges = seulementManquants ? await departementsCommunes() : new Map();
-  const codes = Object.keys(DEPARTEMENTS).filter((d) => !charges.has(d));
+  const codes = Object.keys(DEPARTEMENTS).filter((d) => !(charges.get(d)?.communes > 0 && charges.get(d)?.avec_rp > 0));
   let erreurs: { code: string; message: string }[] = [];
   const passe = async (liste: string[], total: number, decalage: number) => {
     const out: { code: string; message: string }[] = [];
     for (const [i, d] of liste.entries()) {
-      suivre(decalage + i, total, DEPARTEMENTS[d]);
+      suivre(decalage + i, total, DEPARTEMENTS[d], out);
       try {
         await chargerCommunes(d);
       } catch (e) {
@@ -52,11 +56,11 @@ export async function chargerFrance(
   };
   erreurs = await passe(codes, codes.length, 0);
   if (erreurs.length) {
-    suivre(codes.length, codes.length + erreurs.length, "pause d'une minute avant de réessayer");
+    suivre(codes.length, codes.length + erreurs.length, "pause d'une minute avant de réessayer", erreurs);
     await new Promise((r) => setTimeout(r, 60_000));
     erreurs = await passe(erreurs.map((e) => e.code), codes.length + erreurs.length, codes.length);
   }
-  suivre(1, 1, "");
+  suivre(1, 1, "", erreurs);
   if (codes.length) memoire = null;
   return erreurs;
 }
