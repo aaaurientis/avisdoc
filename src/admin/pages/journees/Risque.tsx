@@ -18,7 +18,7 @@ import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type Resul
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
 import { chargerFrance, contoursDepartements, toutesLesCommunes, type Departement } from "../../data/communesRepo";
 import { NB_DEPARTEMENTS, tousLesLieux } from "../../data/rppsDermatosRepo";
-import { REGISTRES_MELANOME, seuilSpearman, tauxBrut, tauxStandardise, valider } from "../../lib/registres";
+import { accords, REGISTRES_MELANOME, tauxBrut, tauxStandardise, valider } from "../../lib/registres";
 import CarteCommunes from "./CarteCommunes";
 import { cn } from "@/lib/utils";
 import NomPro from "../../components/NomPro";
@@ -643,58 +643,107 @@ function ValidationExterne({ zones, communes, extrapolation }: { zones: Resultat
     return valider(risqueDep, parDep);
   }, [zones, communes, extrapolation]);
 
-  const phrase = (nom: string, c: { standardise: number | null; brut: number | null; n: number }) => {
-    if (c.n < 4 || c.standardise == null) return `${nom} : ${c.n} département${c.n > 1 ? "s" : ""} à registre seulement, trop peu pour comparer.`;
-    const seuil = seuilSpearman(c.n);
-    const fort = Math.max(c.standardise, c.brut ?? -1);
-    const verdict = fort >= seuil ? "même classement que les registres, au-delà du hasard" : fort > 0 ? "même sens que les registres, sans dépasser le hasard" : "pas de concordance avec les registres";
-    return `${nom} (${c.n} départements) : corrélation de rang ${fmt(c.standardise)} avec l'incidence à âge égal, ${fmt(c.brut ?? 0)} avec l'incidence brute (seuil du hasard ±${fmt(seuil)}) — ${verdict}.`;
+  const modele = accords(v.lignes, (l) => l.modele);
+  const avis = accords(v.lignes, (l) => l.avis?.lisse ?? null);
+  const registre = accords(v.lignes, (l) => l.standardise);
+  const ecart = (a: { min: number; max: number }) => `×${fmt(a.min)} à ×${fmt(a.max)}`;
+
+  const verdict = (a: { accords: number; n: number }) => {
+    if (a.n < 4) return { texte: "trop peu de départements pour juger", ton: "neutre" as const };
+    const part = a.accords / a.n;
+    if (part >= 0.75) return { texte: "plutôt d'accord avec les registres", ton: "bon" as const };
+    if (part > 0.4) return { texte: "ni plus ni moins que le hasard", ton: "neutre" as const };
+    return { texte: "plutôt à l'inverse des registres", ton: "mauvais" as const };
   };
-  const rapport = (x: number | null) => (x == null ? "—" : `×${fmt(x)}`);
+  const vm = verdict(modele);
+  const va = verdict(avis);
+  const tonCls = { bon: "bg-avisdoc-teal-soft", neutre: "bg-muted", mauvais: "bg-avisdoc-coral-soft" };
 
   return (
     <Card className="mb-6 overflow-x-auto">
       <div className="border-b border-border px-5 py-3">
-        <SectionLabel>Validation externe · registres des cancers</SectionLabel>
+        <SectionLabel>Validation externe · le modèle face aux registres des cancers</SectionLabel>
         <p className="mt-1 text-[12.5px] text-muted-foreground">
-          Incidence du mélanome de la peau mesurée par les registres Francim (2018-2022, {REGISTRES_MELANOME.length} départements de métropole ; INCa,
-          data.gouv.fr). Chaque colonne est rapportée à la moyenne de ces départements (×1,00). L'incidence brute dépend de l'âge de la population,
-          comme un dépistage ; l'incidence à âge égal (standardisée) isole le risque.
+          La question : <strong className="text-avisdoc-ink">les départements où les registres comptent plus de mélanomes sont-ils aussi ceux où
+          AvisDoc voit plus de risque ?</strong> Référence : registres Francim 2018-2022, {REGISTRES_MELANOME.length} départements, à âge égal (INCa,
+          data.gouv.fr).
         </p>
       </div>
-      <div className="space-y-1 px-5 py-3 text-[13px] text-muted-foreground">
-        <p>{phrase("Modèle par commune", v.modele)}</p>
-        <p>{phrase("Avis par département", v.avis)}</p>
-        <p className="text-[12px]">
-          À lire avec prudence : un avis positif est une lésion à faire voir, pas un mélanome confirmé ; les journées ne couvrent qu'une petite partie de la
-          population de chaque département ; les registres ne couvrent pas les départements les plus ensoleillés du Sud-Est.
+
+      <div className="grid gap-3 px-5 py-4 sm:grid-cols-2">
+        {[
+          { titre: "Modèle par commune", a: modele, v: vm },
+          { titre: "Avis par département", a: avis, v: va },
+        ].map(({ titre, a, v: x }) => (
+          <div key={titre} className={cn("rounded-lg p-3 text-[13px]", tonCls[x.ton])}>
+            <div className="text-[11.5px] font-semibold text-muted-foreground">{titre}</div>
+            <div className="mt-1 text-[15px] font-semibold text-avisdoc-ink">
+              {a.n ? `D'accord sur ${a.accords} département${a.accords > 1 ? "s" : ""} sur ${a.n}` : "Pas encore de donnée"}
+            </div>
+            <div className="mt-0.5 text-muted-foreground">
+              {x.texte}
+              {a.n >= 4 && ` (le hasard en donnerait environ ${Math.round(a.n / 2)})`}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-1 px-5 pb-3 text-[12.5px] text-muted-foreground">
+        {modele.n > 0 && (
+          <p>
+            Le modèle va de {ecart(modele)} d'un département à l'autre, les registres de {ecart(registre)}
+            {modele.max - modele.min < (registre.max - registre.min) / 2 && " : avec peu d'avis, le modèle reste prudent et ramène tout vers la moyenne"}.
+          </p>
+        )}
+        <p>
+          À lire avec prudence : un avis positif est une lésion à faire voir, pas un mélanome confirmé ; les journées ne voient qu'une petite partie de
+          chaque département ; les registres ne couvrent pas le Sud-Est.
         </p>
       </div>
-      <table className="w-full min-w-[640px] text-left text-[13px]">
+
+      <table className="w-full min-w-[600px] text-left text-[13px]">
         <thead>
           <tr className="text-[11.5px] text-muted-foreground">
             <th className="px-5 py-2.5 font-semibold">Département</th>
-            <th className="px-3 py-2.5 text-right font-semibold" title="Cas pour 100 000 personnes-années, deux sexes">Registre brut</th>
-            <th className="px-3 py-2.5 text-right font-semibold" title="Taux standardisé population mondiale, moyenne des deux sexes">Registre à âge égal</th>
-            <th className="px-3 py-2.5 text-right font-semibold" title="Risque moyen des communes du département, pondéré par les 15 ans ou plus">Modèle AvisDoc</th>
-            <th className="px-5 py-2.5 text-right font-semibold" title="Ratio lissé des avis positifs du département">Avis AvisDoc</th>
+            <th className="px-3 py-2.5 font-semibold" title="Incidence du mélanome à âge égal, par rapport à la moyenne des départements à registre">Registres</th>
+            <th className="px-3 py-2.5 font-semibold" title="Risque moyen des communes du département prédit par le modèle">Modèle AvisDoc</th>
+            <th className="px-3 py-2.5 font-semibold" title="Ratio lissé des avis positifs du département">Avis AvisDoc</th>
+            <th className="px-5 py-2.5 text-center font-semibold" title="Le modèle place-t-il le département du même côté de la moyenne que les registres ?">Accord</th>
           </tr>
         </thead>
         <tbody>
-          {[...v.lignes].sort((a, b) => b.standardise - a.standardise).map((l) => (
-            <tr key={l.registre.dep} className="border-t border-border">
-              <td className="px-5 py-2 font-semibold text-avisdoc-ink">
-                {l.registre.nom} <span className="font-normal text-muted-foreground">({l.registre.dep})</span>
-              </td>
-              <td className="px-3 py-2 text-right" title={`${fmt(tauxBrut(l.registre))} / 100 000 (${l.registre.periode})`}>{rapport(l.brut)}</td>
-              <td className="px-3 py-2 text-right" title={`${fmt(tauxStandardise(l.registre))} / 100 000 (${l.registre.periode})`}>{rapport(l.standardise)}</td>
-              <td className="px-3 py-2 text-right">{rapport(l.modele)}</td>
-              <td className="px-5 py-2 text-right" title={l.avis ? `${nombre(l.avis.nb)} avis` : undefined}>{l.avis ? `×${fmt(l.avis.lisse)}` : "—"}</td>
-            </tr>
-          ))}
+          {[...v.lignes].sort((a, b) => b.standardise - a.standardise).map((l) => {
+            const accord = l.modele == null ? null : l.modele >= 1 === l.standardise >= 1;
+            return (
+              <tr key={l.registre.dep} className="border-t border-border">
+                <td className="px-5 py-2 font-semibold text-avisdoc-ink">
+                  {l.registre.nom} <span className="font-normal text-muted-foreground">({l.registre.dep})</span>
+                </td>
+                <td className="px-3 py-2" title={`${fmt(tauxStandardise(l.registre))} cas / 100 000 à âge égal, ${fmt(tauxBrut(l.registre))} brut (${l.registre.periode})`}>
+                  <Cote x={l.standardise} />
+                </td>
+                <td className="px-3 py-2">{l.modele == null ? "—" : <Cote x={l.modele} />}</td>
+                <td className="px-3 py-2" title={l.avis ? `${nombre(l.avis.nb)} avis` : "pas assez d'avis dans ce département"}>{l.avis ? <Cote x={l.avis.lisse} /> : "—"}</td>
+                <td className={cn("px-5 py-2 text-center font-semibold", accord ? "text-avisdoc-teal" : "text-avisdoc-coral")}>{accord == null ? "" : accord ? "✓" : "✗"}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </Card>
+  );
+}
+
+/** « plus élevé » / « plus bas » que la moyenne, avec le rapport en petit. */
+function Cote({ x }: { x: number }) {
+  const haut = x >= 1;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cn("rounded-full px-2 py-0.5 text-[11.5px] font-semibold text-avisdoc-ink", haut ? "bg-avisdoc-coral-soft" : "bg-avisdoc-teal-soft")}>
+        {haut ? "▲ plus élevé" : "▼ plus bas"}
+      </span>
+      <span className="text-[11.5px] text-muted-foreground">×{fmt(x)}</span>
+    </span>
   );
 }
 
