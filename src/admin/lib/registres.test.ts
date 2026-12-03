@@ -31,3 +31,12 @@ describe("registres", () => {
     expect(moyenne).toBeCloseTo(1);
   });
 });
+
+describe("accords", () => {
+  it("compte les départements du même côté de la moyenne", async () => {
+    const { accords } = await import("./registres");
+    const l = (standardise: number, modele: number | null) => ({ standardise, modele }) as never;
+    const a = accords([l(1.3, 1.1), l(0.8, 1.05), l(0.9, 0.95), l(1.1, null)], (x: { modele: number | null }) => x.modele);
+    expect(a).toEqual({ accords: 2, n: 3, min: 0.95, max: 1.1 });
+  });
+});

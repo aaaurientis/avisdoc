@@ -145,3 +145,23 @@ export function valider(risqueDep: Map<string, number>, zones: Map<string, { lis
     avis: { standardise: paires((l) => l.avis?.lisse ?? null, "standardise"), brut: paires((l) => l.avis?.lisse ?? null, "brut"), n: nAvis },
   };
 }
+
+/**
+ * Accord simple avec les registres (incidence à âge égal) : le département est-il du même côté de la
+ * moyenne ? Le hasard donne environ un accord sur deux.
+ */
+export function accords(lignes: LigneValidation[], valeur: (l: LigneValidation) => number | null): { accords: number; n: number; min: number; max: number } {
+  let n = 0;
+  let ok = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const l of lignes) {
+    const v = valeur(l);
+    if (v == null) continue;
+    n++;
+    if (v >= 1 === l.standardise >= 1) ok++;
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+  }
+  return { accords: ok, n, min, max };
+}
