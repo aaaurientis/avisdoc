@@ -367,7 +367,7 @@ function CarteRisque({
       `Risque ×${fmt(x.risque)} · charge ${classeCharge(x.charge) + 1}/${PALETTE_CHARGE.length}`,
       `Premier dermatologue : ${km(x.distanceKm)} à vol d'oiseau`,
     ];
-    if (x.observe) lignes.push(resultatsVisibles(x.observe.avis) ? `Dépistée par AvisDoc : ${nombre(x.observe.avis)} avis` : "Dépistée par AvisDoc (effectif masqué)");
+    if (x.observe) lignes.push(resultatsVisibles(x.observe.avis) ? `Journées AvisDoc ici : ${nombre(x.observe.avis)} avis` : "Journées AvisDoc ici (effectif masqué)");
     return lignes;
   };
 
@@ -501,14 +501,13 @@ function CarteRisque({
             <div className="border-b border-border px-5 py-3">
               <SectionLabel>Communes prioritaires · charge la plus forte</SectionLabel>
             </div>
-            <table className="w-full min-w-[520px] text-left text-[13px]">
+            <table className="w-full min-w-[440px] text-left text-[13px]">
               <thead>
                 <tr className="text-[11.5px] text-muted-foreground">
                   <th className="px-5 py-2.5 font-semibold">Commune</th>
                   <th className="px-3 py-2.5 text-right font-semibold">15 ans +</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Risque</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Dermatologue</th>
-                  <th className="px-5 py-2.5 font-semibold">AvisDoc</th>
+                  <th className="px-5 py-2.5 text-right font-semibold">Dermatologue</th>
                 </tr>
               </thead>
               <tbody>
@@ -519,8 +518,7 @@ function CarteRisque({
                     </td>
                     <td className="px-3 py-2 text-right">{nombre(Math.round(c.pop15 ?? 0))}</td>
                     <td className="px-3 py-2 text-right">×{fmt(x.risque)}</td>
-                    <td className="px-3 py-2 text-right">{km(x.distanceKm)}</td>
-                    <td className="px-5 py-2 text-muted-foreground">{x.observe ? "déjà dépistée" : "—"}</td>
+                    <td className="px-5 py-2 text-right">{km(x.distanceKm)}</td>
                   </tr>
                 ))}
               </tbody>
