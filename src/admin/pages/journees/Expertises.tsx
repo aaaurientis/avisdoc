@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { AxeMois, Choix, boutonCls, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro from "../../components/NomPro";
 import { avecPatients, diagnostics, nombrePatients } from "../../lib/patients";
-import { CarteDiagnostic, CartePatients, CartePhotos, CarteReponses, TableRequerants } from "./ExpertisesPatients";
+import { CarteDiagnostic, CarteDossiersMultiples, CarteHorsJournee, CartePatients, CartePhotos, CarteReponses, TableRequerants } from "./ExpertisesPatients";
 import { pourResultats, requisMasque } from "../../lib/masquage";
 
 /** Les raccourcis de période, ou deux dates (« Dates… »), comme dans la Vue globale des journées. */
@@ -278,10 +278,12 @@ export default function Expertises() {
               {nouveau && (
                 <div className="mb-6 flex flex-col gap-5">
                   <CartePatients liste={liste} />
+                  <CarteDossiersMultiples liste={liste} />
                   <CartePhotos liste={liste} />
                 </div>
               )}
               {nouveau && <TableRequerants liste={liste} />}
+              {nouveau && <CarteHorsJournee liste={liste} />}
 
               <Card className="overflow-hidden">
                 <div className="border-b border-border px-5 py-3.5">

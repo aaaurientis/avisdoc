@@ -7,7 +7,7 @@ import { Card, SectionLabel } from "../../components/ui";
 import NomPro from "../../components/NomPro";
 import { enJournee, MOTIF_MASQUE, resultatsVisibles, SEUIL_AIPD, type Expertise } from "../../lib/expertises";
 import { pourResultats } from "../../lib/masquage";
-import { diagnostics, expressionsFrequentes, lesionsCitees, parRequerant, photos, profilPatients, type CompteRequerant } from "../../lib/patients";
+import { diagnostics, dossiersMultiples, expressionsFrequentes, horsJournee, lesionsCitees, parRequerant, photos, profilPatients, type CompteRequerant, type Profil } from "../../lib/patients";
 import { reqRepo } from "../../req/reqRepo";
 import { Barres } from "./Expertises";
 import { jour, nombre, pct } from "./commun";
@@ -248,6 +248,186 @@ export function TableRequerants({ liste }: { liste: Expertise[] }) {
       {lignes.length > 15 && (
         <button type="button" onClick={() => setTous((x) => !x)} className="w-full border-t border-border px-5 py-2.5 text-left text-[12.5px] font-semibold text-avisdoc-ink hover:bg-muted">
           {tous ? "Les 15 premiers" : `Les ${lignes.length} requérants`}
+        </button>
+      )}
+    </Card>
+  );
+}
+
+const Chiffre = ({ valeur, label, detail }: { valeur: React.ReactNode; label: string; detail?: React.ReactNode }) => (
+  <div className="rounded-xl border border-border px-4 py-3">
+    <div className="font-display text-2xl font-semibold text-avisdoc-ink">{valeur}</div>
+    <div className="text-[12.5px] font-semibold text-avisdoc-ink">{label}</div>
+    {detail && <div className="mt-0.5 text-[12px] text-muted-foreground">{detail}</div>}
+  </div>
+);
+const taux = (x: { n: number; sur: number }) => (resultatsVisibles(x.sur) ? `${pct(x.n, x.sur)} %` : "—");
+
+/** Patients à plusieurs dossiers : plusieurs lésions le même jour, ou retour un autre jour. */
+export function CarteDossiersMultiples({ liste }: { liste: Expertise[] }) {
+  const m = useMemo(() => dossiersMultiples(liste, enJournee), [liste]);
+  // Recommandations : sans les requis masqués (Admin › Réglages › Statistiques).
+  const r = useMemo(() => dossiersMultiples(pourResultats(liste), enJournee), [liste]);
+  if (m.multiples <= SEUIL_AIPD) return null;
+  const evo = r.evolution.reduce((s, p) => s + p.nombre, 0);
+  return (
+    <Card className="p-[22px]">
+      <Titre
+        aide={
+          <>
+            {nombre(m.multiples)} patients sur {nombre(m.patients)} ({pct(m.multiples, m.patients)} %) ont plusieurs dossiers, soit {nombre(m.dossiers)} dossiers. Le plus
+            souvent, ce sont plusieurs lésions examinées le même jour (un dossier par lésion) ; les autres patients sont revenus un autre jour.
+          </>
+        }
+      >
+        Patients à plusieurs dossiers
+      </Titre>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Chiffre valeur={nombre(m.memeJour)} label="Plusieurs lésions le même jour" detail={<>{taux(r.memeJourOrientes)} avec au moins une lésion orientée (consultation ou exérèse)</>} />
+        <Chiffre
+          valeur={nombre(m.revenus)}
+          label="Revenus un autre jour"
+          detail={m.ecartJours && <>écart médian {nombre(m.ecartJours.mediane)} j (de {nombre(m.ecartJours.q1)} à {nombre(m.ecartJours.q3)} j) · {nombre(m.revenusHorsJournee)} hors journée</>}
+        />
+        <Chiffre
+          valeur={taux(r.orientation.patients)}
+          label="Patients orientés"
+          detail={<>contre {taux(r.orientation.dossiers)} des dossiers : compter par dossier sous-estime la part de patients orientés quand une lésion sur plusieurs l'est</>}
+        />
+      </div>
+      <div className="mt-5 grid gap-6 md:grid-cols-2">
+        <div>
+          <SectionLabel>Patients selon leur nombre de dossiers</SectionLabel>
+          <div className="mt-3"><Barres parts={m.tailles} total={m.multiples} /></div>
+          <p className="mt-3 text-[12px] text-muted-foreground">
+            Âge médian : {m.ageMedian.uniques ?? "—"} ans (un seul dossier), {m.ageMedian.memeJour ?? "—"} ans (plusieurs lésions le même jour), {m.ageMedian.revenus ?? "—"} ans (revenus).
+          </p>
+        </div>
+        <div>
+          <SectionLabel>Revenus : 1er passage → passages suivants</SectionLabel>
+          <div className="mt-3">{resultatsVisibles(evo) ? <Barres parts={r.evolution} total={evo} /> : <Masque />}</div>
+          <p className="mt-3 text-[12px] text-muted-foreground">Rassurant : consultation non indispensable pour toutes les lésions du passage ; orienté : au moins une consultation ou exérèse.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Requérants qui envoient des dossiers hors journées de dépistage, comparés aux journées. */
+export function CarteHorsJournee({ liste }: { liste: Expertise[] }) {
+  const [comptes, setComptes] = useState<Map<string, CompteRequerant> | null>(null);
+  const [tous, setTous] = useState(false);
+  useEffect(() => {
+    void comptesRequerants().then(setComptes);
+  }, []);
+  const h = useMemo(() => horsJournee(liste, comptes ?? new Map(), enJournee), [liste, comptes]);
+  const r = useMemo(() => horsJournee(pourResultats(liste), new Map(), enJournee), [liste]);
+  if (h.hors.dossiers <= SEUIL_AIPD) return null;
+  const vues = tous ? h.lignes : h.lignes.slice(0, 15);
+  const ligneProfil: [string, (p: Profil) => React.ReactNode][] = [
+    ["Dossiers", (p) => nombre(p.dossiers)],
+    ["Patients distincts", (p) => nombre(p.patients)],
+    ["Orientés (consultation ou exérèse)", (p) => taux({ n: p.orientation.n, sur: p.orientation.sur })],
+    ["Dont exérèse", (p) => taux({ n: p.orientation.exerese, sur: p.orientation.sur })],
+    ["Délai médian de réponse", (p) => (p.delaiMedianH === null ? "—" : `${p.delaiMedianH.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} h`)],
+    ["Âge médian des patients", (p) => (p.ageMedian === null ? "—" : `${p.ageMedian} ans`)],
+    ["Femmes", (p) => taux(p.femmes)],
+  ];
+  return (
+    <Card className="mb-6 overflow-hidden">
+      <div className="p-[22px] pb-0">
+        <Titre
+          aide={
+            <>
+              {nombre(h.hors.dossiers)} dossiers sur {nombre(h.hors.dossiers + h.enJournee.dossiers)} ({pct(h.hors.dossiers, h.hors.dossiers + h.enJournee.dossiers)} %) ont été envoyés hors
+              journée de dépistage. Avant le planning (septembre 2026), seules les journées historiques recomposées comptent en journée : choisir une période récente pour comparer.
+            </>
+          }
+        >
+          Requérants hors journées de dépistage
+        </Titre>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Chiffre valeur={nombre(h.lignes.length)} label="Requérants actifs hors journée" detail={<>sur {nombre(h.requerants.tous)} requérants</>} />
+          <Chiffre valeur={nombre(h.requerants.horsSeulement)} label="Uniquement hors journée" detail={<>{nombre(h.requerants.mixtes)} font les deux</>} />
+          <Chiffre valeur={nombre(h.requerants.poursuivent)} label="Continuent après une journée" detail="dossiers hors journée envoyés après leur première journée" />
+          <Chiffre
+            valeur={`${pct(h.procheJournee, h.hors.dossiers)} %`}
+            label="Juste après une journée"
+            detail={<>{nombre(h.procheJournee)} dossiers envoyés dans les 3 jours suivant une journée du même requérant : sans doute des dossiers de la journée, sans date d'événement</>}
+          />
+        </div>
+        <div className="mt-5 grid gap-6 md:grid-cols-2">
+          <table className="w-full self-start text-left text-[12.5px]">
+            <thead>
+              <tr className="text-muted-foreground">
+                <th className="py-1 font-semibold" />
+                <th className="py-1 text-right font-semibold">Hors journée</th>
+                <th className="py-1 text-right font-semibold">En journée</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ligneProfil.map(([label, f], k) => (
+                <tr key={label} className="border-t border-border text-avisdoc-ink">
+                  <td className="py-1.5">{label}</td>
+                  {/* Volumes : tout ; recommandations : sans les requis masqués. */}
+                  <td className="py-1.5 text-right">{f(k >= 2 && k <= 3 ? r.hors : h.hors)}</td>
+                  <td className="py-1.5 text-right">{f(k >= 2 && k <= 3 ? r.enJournee : h.enJournee)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div>
+            <SectionLabel>Profession des requérants (dossiers hors journée)</SectionLabel>
+            <div className="mt-3"><Barres parts={h.professions} total={h.hors.dossiers} /></div>
+            <p className="mt-3 text-[12px] text-muted-foreground">
+              Les 10 requérants les plus actifs envoient {pct(h.top10, h.hors.dossiers)} % des dossiers hors journée.
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="mt-5 overflow-x-auto border-t border-border">
+        <table className="w-full min-w-[760px] text-left text-[13px]">
+          <thead>
+            <tr className="text-[11.5px] text-muted-foreground">
+              <th className="px-5 py-2.5 font-semibold">Requérant</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Hors journée</th>
+              <th className="px-3 py-2.5 text-right font-semibold" title="Part des dossiers du requérant envoyés hors journée">Part</th>
+              <th className="px-3 py-2.5 text-right font-semibold">En journée</th>
+              <th className="px-3 py-2.5 font-semibold">1re journée</th>
+              <th className="px-3 py-2.5 text-right font-semibold" title="Dossiers hors journée envoyés après sa première journée">Après</th>
+              <th className="px-3 py-2.5 text-right font-semibold" title="Dans les 3 jours suivant une de ses journées">Juste après</th>
+              <th className="px-5 py-2.5 font-semibold">Dernier hors journée</th>
+            </tr>
+          </thead>
+          <tbody>
+            {vues.map((l) => (
+              <tr key={l.email} className="border-t border-border">
+                <td className="px-5 py-2">
+                  {l.compte ? (
+                    <Link to={`/requerants/${l.compte.id}`} className="font-semibold text-avisdoc-ink hover:underline">
+                      <NomPro nom={l.compte.nom} />
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground" title="Pas de compte requerants.avisdoc.fr avec cet e-mail">
+                      <NomPro nom={l.email} /> · sans compte
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2 text-right">{nombre(l.hors)}</td>
+                <td className="px-3 py-2 text-right text-muted-foreground">{pct(l.hors, l.hors + l.enJournee)} %</td>
+                <td className="px-3 py-2 text-right">{nombre(l.enJournee)}</td>
+                <td className="px-3 py-2 text-muted-foreground">{l.premiereJournee ? jour(l.premiereJournee) : "—"}</td>
+                <td className="px-3 py-2 text-right">{l.premiereJournee ? nombre(l.apresPremiereJournee) : "—"}</td>
+                <td className="px-3 py-2 text-right">{l.premiereJournee ? nombre(l.procheJournee) : "—"}</td>
+                <td className="px-5 py-2 text-muted-foreground">{l.dernierHors ? jour(l.dernierHors.slice(0, 10)) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {h.lignes.length > 15 && (
+        <button type="button" onClick={() => setTous((x) => !x)} className="w-full border-t border-border px-5 py-2.5 text-left text-[12.5px] font-semibold text-avisdoc-ink hover:bg-muted">
+          {tous ? "Les 15 premiers" : `Les ${h.lignes.length} requérants actifs hors journée`}
         </button>
       )}
     </Card>

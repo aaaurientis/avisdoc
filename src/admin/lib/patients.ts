@@ -337,3 +337,208 @@ export function parRequerant(liste: Expertise[], comptes: Map<string, CompteRequ
     }))
     .sort((a, b) => b.avis - a.avis);
 }
+
+// ── Patients à plusieurs dossiers ───────────────────────────────────────────
+
+const jourEnvoi = (e: Expertise) => e.envoi.slice(0, 10);
+const oriente = (e: Expertise) => {
+  const i = issueDe(e);
+  return i === null ? null : i !== "non-indispensable";
+};
+/** Un ensemble de dossiers : orienté si l'un conseille une consultation ou une exérèse ; null si aucun n'est renseigné. */
+const orienteUnDe = (l: Expertise[]) => {
+  const r = l.map(oriente).filter((x): x is boolean => x !== null);
+  return r.length ? r.some(Boolean) : null;
+};
+const quartiles = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? { q1: s[Math.floor((s.length - 1) / 4)], mediane: s[Math.floor((s.length - 1) / 2)], q3: s[Math.floor((3 * (s.length - 1)) / 4)] } : null;
+};
+const medianeDe = (xs: number[]) => quartiles(xs)?.mediane ?? null;
+const ageDe = (e: Expertise) => {
+  const a = e.anneeNaissance ? Number(e.envoi.slice(0, 4)) - e.anneeNaissance : null;
+  return a !== null && a >= 0 && a <= 110 ? a : null;
+};
+const ages = (l: Expertise[]) => l.map(ageDe).filter((a): a is number => a !== null);
+
+export const EVOLUTIONS = ["Rassurant → rassurant", "Rassurant → orienté", "Orienté → rassurant", "Orienté → orienté"] as const;
+export const TRANCHES_DOSSIERS = ["2 dossiers", "3 dossiers", "4 dossiers", "5 dossiers et plus"];
+
+export interface DossiersMultiples {
+  patients: number;
+  /** Patients à deux dossiers ou plus, et leurs dossiers. */
+  multiples: number;
+  dossiers: number;
+  tailles: Part[];
+  /** Tous leurs dossiers le même jour (plusieurs lésions vues ensemble). */
+  memeJour: number;
+  /** Revenus un autre jour (nouveau passage). */
+  revenus: number;
+  /** Orientation (consultation ou exérèse) comptée par dossier et par patient, sur tous les patients. */
+  orientation: { dossiers: { n: number; sur: number }; patients: { n: number; sur: number } };
+  /** Patients vus le même jour pour plusieurs lésions : au moins une orientée. */
+  memeJourOrientes: { n: number; sur: number };
+  /** Jours entre le premier et le deuxième passage. */
+  ecartJours: { q1: number; mediane: number; q3: number } | null;
+  /** Recommandation du premier passage → des passages suivants. */
+  evolution: Part[];
+  /** Revenus sans passer par une journée de dépistage. */
+  revenusHorsJournee: number;
+  ageMedian: { uniques: number | null; memeJour: number | null; revenus: number | null };
+}
+
+/** Patients à plusieurs dossiers : plusieurs lésions le même jour, ou retour un autre jour. */
+export function dossiersMultiples(liste: Expertise[], enJournee: (e: Expertise) => boolean): DossiersMultiples {
+  const par = new Map<string, Expertise[]>();
+  for (const e of liste) {
+    const k = clePatient(e);
+    const l = par.get(k);
+    if (l) l.push(e);
+    else par.set(k, [e]);
+  }
+  const tous = [...par.values()];
+  const multi = tous.filter((l) => l.length > 1).map((l) => [...l].sort((a, b) => a.envoi.localeCompare(b.envoi)));
+  const memeJour = multi.filter((l) => new Set(l.map(jourEnvoi)).size === 1);
+  const revenus = multi.filter((l) => new Set(l.map(jourEnvoi)).size > 1);
+  const ecarts: number[] = [];
+  const evolution = new Map<string, number>();
+  for (const l of revenus) {
+    const jours = [...new Set(l.map(jourEnvoi))].sort();
+    ecarts.push(Math.round((Date.parse(jours[1]) - Date.parse(jours[0])) / 864e5));
+    const avant = orienteUnDe(l.filter((e) => jourEnvoi(e) === jours[0]));
+    const apres = orienteUnDe(l.filter((e) => jourEnvoi(e) !== jours[0]));
+    if (avant === null || apres === null) continue;
+    const k = `${avant ? "Orienté" : "Rassurant"} → ${apres ? "orienté" : "rassurant"}`;
+    evolution.set(k, (evolution.get(k) ?? 0) + 1);
+  }
+  const parPatient = tous.map(orienteUnDe).filter((x): x is boolean => x !== null);
+  const parDossier = liste.map(oriente).filter((x): x is boolean => x !== null);
+  const mjo = memeJour.map(orienteUnDe).filter((x): x is boolean => x !== null);
+  return {
+    patients: tous.length,
+    multiples: multi.length,
+    dossiers: multi.reduce((s, l) => s + l.length, 0),
+    tailles: parts(compter(multi, (l) => TRANCHES_DOSSIERS[Math.min(l.length, 5) - 2]), TRANCHES_DOSSIERS).filter((x) => x.nombre),
+    memeJour: memeJour.length,
+    revenus: revenus.length,
+    orientation: {
+      dossiers: { n: parDossier.filter(Boolean).length, sur: parDossier.length },
+      patients: { n: parPatient.filter(Boolean).length, sur: parPatient.length },
+    },
+    memeJourOrientes: { n: mjo.filter(Boolean).length, sur: mjo.length },
+    ecartJours: quartiles(ecarts),
+    evolution: parts(evolution, [...EVOLUTIONS]),
+    revenusHorsJournee: revenus.filter((l) => !l.some(enJournee)).length,
+    ageMedian: {
+      uniques: medianeDe(ages(tous.filter((l) => l.length === 1).map((l) => l[0]))),
+      memeJour: medianeDe(ages(memeJour.map((l) => l[0]))),
+      revenus: medianeDe(ages(revenus.map((l) => l[0]))),
+    },
+  };
+}
+
+// ── Requérants hors journées de dépistage ───────────────────────────────────
+
+export interface Profil {
+  dossiers: number;
+  patients: number;
+  /** Consultation ou exérèse, et exérèse seule, sur les recommandations renseignées. */
+  orientation: { n: number; exerese: number; sur: number };
+  delaiMedianH: number | null;
+  ageMedian: number | null;
+  femmes: { n: number; sur: number };
+}
+
+export interface LigneHorsJournee {
+  email: string;
+  compte: CompteRequerant | null;
+  hors: number;
+  enJournee: number;
+  /** Première journée de dépistage du requérant (jour d'envoi de son premier avis en journée). */
+  premiereJournee: string | null;
+  /** Dossiers hors journée envoyés après sa première journée. */
+  apresPremiereJournee: number;
+  /** Dont envoyés le jour même ou dans les 3 jours suivant une de ses journées : sans doute des dossiers de la journée, sans date d'événement. */
+  procheJournee: number;
+  dernierHors: string;
+}
+
+export interface HorsJournee {
+  hors: Profil;
+  enJournee: Profil;
+  requerants: { tous: number; horsSeulement: number; journeeSeulement: number; mixtes: number; poursuivent: number };
+  /** Dossiers hors journée envoyés dans les 3 jours qui suivent une journée du même requérant. */
+  procheJournee: number;
+  professions: Part[];
+  /** Part des dossiers hors journée envoyés par les 10 requérants les plus actifs hors journée. */
+  top10: number;
+  lignes: LigneHorsJournee[];
+}
+
+function profil(l: Expertise[]): Profil {
+  const r = l.map(issueDe).filter((x) => x !== null);
+  const p = unParPatient(l);
+  const sexes = p.filter((e) => e.sexe === "F" || e.sexe === "H");
+  return {
+    dossiers: l.length,
+    patients: nombrePatients(l),
+    orientation: { n: r.filter((x) => x !== "non-indispensable").length, exerese: r.filter((x) => x === "exerese").length, sur: r.length },
+    delaiMedianH: medianeDe(l.map((e) => e.delaiH).filter((x): x is number => x !== null)),
+    ageMedian: medianeDe(ages(p)),
+    femmes: { n: sexes.filter((e) => e.sexe === "F").length, sur: sexes.length },
+  };
+}
+
+/** Activité des requérants hors journées de dépistage, comparée aux journées. */
+export function horsJournee(liste: Expertise[], comptes: Map<string, CompteRequerant>, enJournee: (e: Expertise) => boolean): HorsJournee {
+  const hors = liste.filter((e) => !enJournee(e));
+  const par = new Map<string, Expertise[]>();
+  for (const e of liste) {
+    const k = (e.requerant || "(non renseigné)").toLowerCase();
+    const l = par.get(k);
+    if (l) l.push(e);
+    else par.set(k, [e]);
+  }
+  const lignes: LigneHorsJournee[] = [];
+  let journeeSeulement = 0;
+  for (const [email, l] of par) {
+    const h = l.filter((e) => !enJournee(e));
+    const j = l.filter(enJournee);
+    if (!h.length) {
+      journeeSeulement++;
+      continue;
+    }
+    const premiere = j.length ? j.reduce((d, e) => (e.envoi < d ? e.envoi : d), j[0].envoi) : null;
+    const journees = [...new Set(j.map((e) => e.date || jourEnvoi(e)))].map((d) => Date.parse(d));
+    const proche = (e: Expertise) => {
+      const t = Date.parse(jourEnvoi(e));
+      return journees.some((d) => t >= d && t - d <= 3 * 864e5);
+    };
+    lignes.push({
+      email,
+      compte: comptes.get(email) ?? null,
+      hors: h.length,
+      enJournee: j.length,
+      premiereJournee: premiere ? premiere.slice(0, 10) : null,
+      apresPremiereJournee: premiere ? h.filter((e) => e.envoi > premiere).length : 0,
+      procheJournee: h.filter(proche).length,
+      dernierHors: h.reduce((d, e) => (e.envoi > d ? e.envoi : d), ""),
+    });
+  }
+  lignes.sort((a, b) => b.hors - a.hors || a.email.localeCompare(b.email));
+  return {
+    hors: profil(hors),
+    enJournee: profil(liste.filter(enJournee)),
+    requerants: {
+      tous: par.size,
+      horsSeulement: lignes.filter((l) => !l.enJournee).length,
+      journeeSeulement,
+      mixtes: lignes.filter((l) => l.enJournee).length,
+      poursuivent: lignes.filter((l) => l.apresPremiereJournee > 0).length,
+    },
+    procheJournee: lignes.reduce((s, l) => s + l.procheJournee, 0),
+    professions: parts(compter(hors, (e) => e.profession || "Non renseignée")),
+    top10: lignes.slice(0, 10).reduce((s, l) => s + l.hors, 0),
+    lignes,
+  };
+}
