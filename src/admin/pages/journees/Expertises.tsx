@@ -56,7 +56,7 @@ const mois = (cle: string) => capitale(new Date(`${cle}-15T12:00:00`).toLocaleDa
 
 export default function Expertises() {
   const { user } = useAuth();
-  const { statut, source, expertises, colonnesManquantes, fichiers, info } = useExpertisesStats();
+  const { statut, source, expertises, colonnesManquantes, fichiers, info, recomposition } = useExpertisesStats();
   const [periode, setPeriode] = useState<ChoixExpertises>("12m");
   const [dates, setDates] = useState<Plage>(SANS_BORNE);
   const [origine, setOrigine] = useState<Origine>("toutes");
@@ -138,6 +138,14 @@ export default function Expertises() {
       {source && colonnesManquantes.length > 0 && (
         <Card className="mb-6 p-4 text-[13px] text-muted-foreground">
           Colonnes absentes de ce fichier (l'export a-t-il changé ?) : {colonnesManquantes.join(", ")}.
+        </Card>
+      )}
+      {source && recomposition && recomposition.rattaches > 0 && (
+        <Card className="mb-6 p-4 text-[13px] text-muted-foreground">
+          Journées historiques recomposées sur cette extraction : {nombre(recomposition.retrouves)} dossier{recomposition.retrouves > 1 ? "s" : ""} retrouvé
+          {recomposition.retrouves > 1 ? "s" : ""} par identifiant, {nombre(recomposition.rattaches)} rattaché{recomposition.rattaches > 1 ? "s" : ""} par requérant et jour
+          d'envoi{recomposition.sansExpertise > 0 ? ` ; ${nombre(recomposition.sansExpertise)} ligne${recomposition.sansExpertise > 1 ? "s" : ""} sans expertise` : ""}. Les patients y sont
+          dédupliqués comme sur les autres journées.
         </Card>
       )}
 

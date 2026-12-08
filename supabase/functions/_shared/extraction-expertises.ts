@@ -57,24 +57,39 @@ export const COLONNES_EXPERTISES = {
 
 export type ChampExpertise = (typeof COLONNES_EXPERTISES)[keyof typeof COLONNES_EXPERTISES];
 
+/** UTF-8 valide (vérifié sur les octets, sans créer de texte). */
+function estUtf8(o: Uint8Array): boolean {
+  const n = o.length;
+  for (let i = 0; i < n; i++) {
+    const b = o[i];
+    if (b < 0x80) continue;
+    const suite = b >= 0xc2 && b <= 0xdf ? 1 : b >= 0xe0 && b <= 0xef ? 2 : b >= 0xf0 && b <= 0xf4 ? 3 : -1;
+    if (suite < 0 || i + suite >= n) return false;
+    for (let k = 1; k <= suite; k++) if ((o[i + k] & 0xc0) !== 0x80) return false;
+    i += suite;
+  }
+  return true;
+}
+
 /**
- * Octets → texte. UTF-8 strict d'abord ; sinon Mac Roman (export Excel Mac : « é » = 0x8E) ou
+ * Encodage des octets. UTF-8 s'il est valide ; sinon Mac Roman (export Excel Mac : « é » = 0x8E) ou
  * Windows-1252 (« é » = 0xE9), choisi d'après les octets des lettres accentuées les plus courantes.
  */
-export function decoderTexte(octets: Uint8Array): string {
-  let texte: string;
-  try {
-    texte = new TextDecoder("utf-8", { fatal: true }).decode(octets);
-  } catch {
-    let mac = 0;
-    let win = 0;
-    for (const o of octets) {
-      if (o === 0x8e || o === 0x8f || o === 0x88 || o === 0x8d || o === 0x90 || o === 0xd5) mac++;
-      else if (o === 0xe9 || o === 0xe8 || o === 0xe0 || o === 0xe7 || o === 0xea) win++;
-    }
-    texte = new TextDecoder(mac > win ? "macintosh" : "windows-1252").decode(octets);
+export function encodageDe(o: Uint8Array): "utf-8" | "macintosh" | "windows-1252" {
+  if (estUtf8(o)) return "utf-8";
+  let mac = 0;
+  let win = 0;
+  for (let i = 0; i < o.length; i++) {
+    const b = o[i];
+    if (b === 0x8e || b === 0x8f || b === 0x88 || b === 0x8d || b === 0x90 || b === 0xd5) mac++;
+    else if (b === 0xe9 || b === 0xe8 || b === 0xe0 || b === 0xe7 || b === 0xea) win++;
   }
-  return texte.replace(/^\uFEFF/, "");
+  return mac > win ? "macintosh" : "windows-1252";
+}
+
+/** Octets → texte (UTF-8, Mac Roman ou Windows-1252 : voir encodageDe). */
+export function decoderTexte(octets: Uint8Array): string {
+  return new TextDecoder(encodageDe(octets)).decode(octets).replace(/^\uFEFF/, "");
 }
 
 /** Séparateur le plus fréquent de la première ligne (hors guillemets). */
@@ -91,77 +106,218 @@ function separateur(texte: string): string {
   return nb > 0 ? sep : ",";
 }
 
-/** CSV → lignes de cellules (guillemets, "" échappés, retours à la ligne dans une cellule). */
-export function lignesCsv(texte: string): string[][] {
-  const sep = separateur(texte);
-  const out: string[][] = [];
-  let ligne: string[] = [];
+/** Une ligne CSV complète → cellules (guillemets, "" échappés, retours à la ligne dans une cellule). */
+function cellulesDe(ligne: string, sep: string): string[] {
+  const out: string[] = [];
   let cellule = "";
   let debut = 0;
   let dans = false;
-  const n = texte.length;
+  const n = ligne.length;
   for (let i = 0; i < n; i++) {
-    const c = texte[i];
+    const c = ligne[i];
     if (dans) {
       if (c === '"') {
-        cellule += texte.slice(debut, i);
-        if (texte[i + 1] === '"') {
+        cellule += ligne.slice(debut, i);
+        if (ligne[i + 1] === '"') {
           cellule += '"';
           i++;
-          debut = i + 1;
-        } else {
-          dans = false;
-          debut = i + 1;
-        }
+        } else dans = false;
+        debut = i + 1;
       }
     } else if (c === '"') {
-      cellule += texte.slice(debut, i);
+      cellule += ligne.slice(debut, i);
       dans = true;
       debut = i + 1;
-    } else if (c === sep || c === "\n" || c === "\r") {
-      ligne.push(cellule + texte.slice(debut, i));
+    } else if (c === sep) {
+      out.push(cellule + ligne.slice(debut, i));
       cellule = "";
-      if (c !== sep) {
-        if (c === "\r" && texte[i + 1] === "\n") i++;
-        out.push(ligne);
-        ligne = [];
-      }
       debut = i + 1;
     }
   }
-  if (debut < n || cellule !== "" || ligne.length) {
-    ligne.push(cellule + texte.slice(debut));
-    out.push(ligne);
+  out.push(cellule + ligne.slice(debut));
+  return out;
+}
+
+/**
+ * Parcourt un CSV ligne par ligne, morceau par morceau : seule la ligne en cours reste en mémoire.
+ * Les lignes vides sont sautées ; `surLigne` peut renvoyer false pour arrêter.
+ */
+export function parcourirCsv(morceaux: Iterable<string>, surLigne: (cellules: string[]) => void | boolean): void {
+  let sep: string | null = null;
+  let reste = "";
+  let arret = false;
+  const emettre = (ligne: string) => {
+    const cellules = cellulesDe(ligne, sep!);
+    if (cellules.some((x) => x.trim() !== "") && surLigne(cellules) === false) arret = true;
+  };
+  const traiter = (texte: string, fin: boolean): string => {
+    if (sep === null) {
+      texte = texte.replace(/^\uFEFF/, "");
+      if (!fin && !/[\r\n]/.test(texte)) return texte;
+      sep = separateur(texte);
+    }
+    let debut = 0;
+    let dans = false;
+    const n = texte.length;
+    for (let i = 0; i < n && !arret; i++) {
+      const c = texte.charCodeAt(i);
+      if (c === 34) dans = !dans;
+      else if (!dans && (c === 10 || c === 13)) {
+        if (i > debut) emettre(texte.slice(debut, i));
+        debut = i + 1;
+      }
+    }
+    if (arret) return "";
+    if (fin) {
+      if (debut < n) emettre(texte.slice(debut));
+      return "";
+    }
+    return texte.slice(debut);
+  };
+  for (const m of morceaux) {
+    reste = traiter(reste + m, false);
+    if (arret) return;
   }
-  return out.filter((l) => l.some((x) => x.trim() !== ""));
+  traiter(reste, true);
+}
+
+/** CSV → lignes de cellules. */
+export function lignesCsv(texte: string): string[][] {
+  const out: string[][] = [];
+  parcourirCsv([texte], (l) => void out.push(l));
+  return out;
 }
 
 const cellule = (v: string) => `"${v.replace(/"/g, '""')}"`;
+
+const GUILLEMET = 0x22;
+const LF = 0x0a;
+const CR = 0x0d;
+
+/**
+ * Lecteur de cellules sur les octets. Les caractères qui structurent le CSV (guillemet, séparateur,
+ * fin de ligne) sont de l'ASCII dans les trois encodages : on découpe sans rien décoder, puis on ne
+ * décode que les cellules gardées.
+ */
+function lecteurCellules(o: Uint8Array, encodage: ReturnType<typeof encodageDe>) {
+  const decodeur = new TextDecoder(encodage);
+  // Encodages à un octet : table des 256 caractères, sans appel au décodeur par cellule.
+  const table = encodage === "utf-8" ? null : Array.from(decodeur.decode(Uint8Array.from({ length: 256 }, (_, i) => i)));
+  return (debut: number, fin: number): string => {
+    let guillemets = false;
+    if (fin - debut >= 2 && o[debut] === GUILLEMET && o[fin - 1] === GUILLEMET) {
+      debut++;
+      fin--;
+      guillemets = true;
+    }
+    let v: string;
+    if (table) {
+      v = "";
+      for (let i = debut; i < fin; i++) v += table[o[i]];
+    } else v = decodeur.decode(o.subarray(debut, fin));
+    return guillemets && v.includes('""') ? v.replace(/""/g, '"') : v;
+  };
+}
+
+/** Une cellule non vide (autre chose que des espaces et des guillemets). */
+function nonVide(o: Uint8Array, debut: number, fin: number): boolean {
+  for (let i = debut; i < fin; i++) if (o[i] !== 0x20 && o[i] !== GUILLEMET && o[i] !== 0x09) return true;
+  return false;
+}
 
 /**
  * Ne garde que les colonnes lues par le Hub (CSV séparé par des virgules, toutes cellules entre
  * guillemets), plus « zones_photos » : la zone de chaque photo (files.N.URL non vide → files.N.BodyPart,
  * « ? » si non précisée). Une extraction sans aucune de ces colonnes est renvoyée telle quelle.
+ *
+ * Lue sur les octets : l'extraction complète (571 colonnes, 20 Mo et plus) n'est jamais décodée en
+ * entier, ce qui tient dans la mémoire et le temps de calcul d'une Edge Function.
  */
-export function reduireExpertises(texte: string): string {
-  const lignes = lignesCsv(texte);
-  if (!lignes.length) return texte;
-  const entete = lignes[0].map(normaliserEntete);
-  const garder = entete.map((c, i) => [c in COLONNES_EXPERTISES && c !== "zones photos", i] as const).filter(([ok]) => ok).map(([, i]) => i);
-  if (!garder.length) return texte;
-  // files.N.URL → files.N.BodyPart
-  const photos: [number, number][] = [];
-  entete.forEach((c, i) => {
-    const m = /^files (\d+) url$/.exec(c);
-    if (m) photos.push([i, entete.indexOf(`files ${m[1]} bodypart`)]);
-  });
-  const sortie = lignes.map((l, k) => {
-    const cellules = garder.map((i) => cellule(l[i] ?? ""));
-    if (photos.length) {
-      const zones = k === 0 ? "zones_photos" : photos.filter(([u]) => (l[u] ?? "").trim()).map(([, b]) => (b >= 0 && (l[b] ?? "").trim()) || "?").join("|");
-      cellules.push(cellule(zones));
+export function reduireExpertises(source: string | Uint8Array): string {
+  const o = typeof source === "string" ? new TextEncoder().encode(source) : source;
+  const n = o.length;
+  const lire = lecteurCellules(o, encodageDe(o));
+  let i = n >= 3 && o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? 3 : 0;
+
+  // Séparateur : le plus fréquent de la première ligne, hors guillemets.
+  const compte = new Map<number, number>([[0x3b, 0], [0x2c, 0], [0x09, 0], [0x7c, 0]]);
+  for (let k = i, dans = false; k < n && (dans || (o[k] !== LF && o[k] !== CR)); k++) {
+    if (o[k] === GUILLEMET) dans = !dans;
+    else if (!dans && compte.has(o[k])) compte.set(o[k], compte.get(o[k])! + 1);
+  }
+  const [sep, nb] = [...compte].sort((a, b) => b[1] - a[1])[0];
+  const SEP = nb > 0 ? sep : 0x2c;
+
+  // Bornes des cellules de la ligne en cours (réutilisées d'une ligne à l'autre).
+  let debuts = new Int32Array(1024);
+  let fins = new Int32Array(1024);
+  let nbCellules = 0;
+  const ajouter = (d: number, f: number) => {
+    if (nbCellules === debuts.length) {
+      const d2 = new Int32Array(debuts.length * 2);
+      const f2 = new Int32Array(fins.length * 2);
+      d2.set(debuts);
+      f2.set(fins);
+      debuts = d2;
+      fins = f2;
     }
-    return cellules.join(",");
-  });
+    debuts[nbCellules] = d;
+    fins[nbCellules++] = f;
+  };
+  const cel = (k: number) => (k < nbCellules ? lire(debuts[k], fins[k]) : "");
+  const plein = (k: number) => k < nbCellules && nonVide(o, debuts[k], fins[k]);
+
+  const sortie: string[] = [];
+  let garder: number[] | null = null;
+  const photos: [number, number][] = [];
+
+  const finDeLigne = (): boolean => {
+    let vide = true;
+    for (let k = 0; k < nbCellules && vide; k++) if (nonVide(o, debuts[k], fins[k])) vide = false;
+    if (vide) return true;
+    if (!garder) {
+      const entete = Array.from({ length: nbCellules }, (_, k) => normaliserEntete(cel(k)));
+      garder = entete.flatMap((c, k) => (c in COLONNES_EXPERTISES && c !== "zones photos" ? [k] : []));
+      if (!garder.length) return false;
+      // files.N.URL → files.N.BodyPart
+      entete.forEach((c, k) => {
+        const m = /^files (\d+) url$/.exec(c);
+        if (m) photos.push([k, entete.indexOf(`files ${m[1]} bodypart`)]);
+      });
+      sortie.push([...garder.map((k) => cellule(cel(k))), ...(photos.length ? [cellule("zones_photos")] : [])].join(","));
+      return true;
+    }
+    const cellules = garder.map((k) => cellule(cel(k)));
+    if (photos.length) {
+      const zones: string[] = [];
+      for (const [u, b] of photos) if (plein(u)) zones.push((b >= 0 && cel(b).trim()) || "?");
+      cellules.push(cellule(zones.join("|")));
+    }
+    sortie.push(cellules.join(","));
+    return true;
+  };
+
+  let debut = i;
+  let dans = false;
+  for (; i < n; i++) {
+    const c = o[i];
+    if (c === GUILLEMET) dans = !dans;
+    else if (dans) continue;
+    else if (c === SEP) {
+      ajouter(debut, i);
+      debut = i + 1;
+    } else if (c === LF || c === CR) {
+      ajouter(debut, i);
+      if (!finDeLigne()) break;
+      nbCellules = 0;
+      if (c === CR && o[i + 1] === LF) i++;
+      debut = i + 1;
+    }
+  }
+  if (i >= n && (debut < n || nbCellules)) {
+    ajouter(debut, n);
+    finDeLigne();
+  }
+  if (!garder || !(garder as number[]).length) return typeof source === "string" ? source : decoderTexte(source);
   return sortie.join("\n");
 }

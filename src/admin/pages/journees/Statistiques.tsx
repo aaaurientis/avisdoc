@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles, type Expertise } from "../../lib/expertises";
+import { avecPatients, nombrePatients } from "../../lib/patients";
 import { BoutonRapport, ouvrirRapport } from "./ExpertisesJournee";
 import { PartieExpertises, PartieLien, Titre } from "./VueGlobaleParties";
 import {
@@ -265,7 +266,8 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
   const [vue, setVue] = useState<"contrat" | "client">("contrat");
   const parContrat = useMemo(() => contrats(journees), [journees]);
   const { typologieDe, rapprochementDe } = useRegles();
-  const { index, statut } = useExpertisesStats();
+  const { index, statut, expertises } = useExpertisesStats();
+  const nouveau = useMemo(() => avecPatients(expertises), [expertises]);
   /**
    * Patients nécessitant un suivi : avis qui conseillent une consultation ou une exérèse, sur les avis
    * dont la recommandation est renseignée. Masqué sur 20 dossiers ou moins (règle de l'AIPD).
@@ -310,6 +312,11 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
     prochaine: c.prochaine && (!t.prochaine || c.prochaine < t.prochaine) ? c.prochaine : t.prochaine,
   }), { commandees: 0 as number | null, planifiees: 0, passees: 0, prochaine: null as string | null });
   const avisTotal = journees.reduce((s, j) => s + (index.get(cleJournee(j))?.length ?? 0), 0);
+  /** Patients : dédupliqués sur chaque journée (patient_id), additionnés d'une journée à l'autre. */
+  const patientsDe = (client: string | null, devis: string | null) =>
+    journees
+      .filter((j) => (client === null || j.client === client) && (devis === null || j.devis === devis))
+      .reduce((s, j) => s + nombrePatients(index.get(cleJournee(j)) ?? []), 0);
 
   return (
     <div className="overflow-x-auto">
@@ -333,6 +340,7 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
             <th className="w-32 px-3 py-2.5 font-semibold">Avancement</th>
             <th className="px-3 py-2.5 font-semibold">Prochaine</th>
             <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
+            {nouveau && <th className="px-3 py-2.5 text-right font-semibold" title="Patients distincts de chaque journée (un patient vu deux fois le même jour compte une fois), additionnés">Patients</th>}
             <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Avis rendus ÷ journées passées">Avis / journée</th>
             <th className="whitespace-nowrap px-3 py-2.5 text-right font-semibold" title="Patients nécessitant un suivi : consultation conseillée ou exérèse (masqué sur 20 dossiers ou moins)">Suivi nécessaire</th>
             <th className="px-5 py-2.5 font-semibold">Rapport</th>
@@ -370,6 +378,7 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{c.prochaine ? jour(c.prochaine, { day: "numeric", month: "short" }) : "—"}</td>
                 <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut === "pret" ? nombre(avis) : "…"}</td>
+                {nouveau && <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(patientsDe(c.client, c.devis))}</td>}
                 <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : c.passees ? nombre(Math.round(avis / c.passees)) : "—"}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right text-avisdoc-ink" title={avis > 20 ? undefined : MOTIF_MASQUE}>
                   {statut !== "pret" ? "…" : suivi(avisListe(c.client, c.devis))}
@@ -393,6 +402,7 @@ function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Pl
               </td>
               <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{total.prochaine ? jour(total.prochaine, { day: "numeric", month: "short" }) : "—"}</td>
               <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut === "pret" ? nombre(avisTotal) : "…"}</td>
+              {nouveau && <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(patientsDe(null, null))}</td>}
               <td className="px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : total.passees ? nombre(Math.round(avisTotal / total.passees)) : "—"}</td>
               <td className="whitespace-nowrap px-3 py-2.5 text-right text-avisdoc-ink">{statut !== "pret" ? "…" : suivi(avisListe(null, null))}</td>
               <td />

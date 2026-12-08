@@ -121,9 +121,10 @@ async function lire(key: string): Promise<string> {
   const chemin = key.split("/").map(encodeURIComponent).join("/");
   const res = await s3(`/${chemin}`);
   if (!res.ok) throw new Error(`S3 ${res.status} sur ${key}`);
-  const texte = decoderTexte(new Uint8Array(await res.arrayBuffer()));
+  const octets = new Uint8Array(await res.arrayBuffer());
   // Expertises : seules les colonnes lues par le Hub quittent le serveur (pas de données médicales).
-  return key.startsWith(PREFIXE_EXPERTISES) || /expertise/i.test(key.split("/").pop() ?? "") ? reduireExpertises(texte) : texte;
+  // Réduites sur les octets : l'extraction complète (20 Mo et plus) n'est jamais décodée en entier.
+  return key.startsWith(PREFIXE_EXPERTISES) || /expertise/i.test(key.split("/").pop() ?? "") ? reduireExpertises(octets) : decoderTexte(octets);
 }
 
 Deno.serve(async (req: Request) => {

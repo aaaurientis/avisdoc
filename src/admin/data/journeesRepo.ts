@@ -20,11 +20,15 @@ async function appeler<T>(body: Record<string, unknown>): Promise<T> {
   if (error) {
     // Le message utile est dans le corps JSON, pas dans « non-2xx status code ».
     let detail: { error?: string; nonConfigure?: boolean } = {};
+    const ctx = (error as { context?: Response }).context;
     try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx) detail = await ctx.json();
+      if (ctx) detail = await ctx.clone().json();
     } catch {
       /* corps illisible : message générique */
+    }
+    // 546 : la fonction a été arrêtée (mémoire ou temps de calcul dépassés), sans réponse JSON.
+    if (!detail.error && (ctx?.status === 546 || ctx?.status === 504)) {
+      throw new ErreurJournees(`La fonction journees-s3 a été arrêtée avant de répondre (limite ${ctx.status === 546 ? "de mémoire ou de calcul" : "de temps"} dépassée).`);
     }
     if (!detail.error && /not found|404/i.test(error.message)) {
       throw new ErreurJournees("La fonction journees-s3 n'est pas encore déployée.", true);
@@ -206,7 +210,8 @@ export async function listerHistorique(): Promise<LigneHistorique[]> {
   const base = "date, client, lieu, code_postal, requerant_nom, requerant_prenom, requis";
   // expertises_ids arrive avec la migration 0105 : sans elle, les journées s'affichent sans leurs expertises.
   // client_precision (migration 0104) : le payeur d'une journée « Groupama » (Nièvre, Cher, Nexson…).
-  let { data, error } = await lire(`${base}, client_precision, expertises_ids`);
+  let { data, error } = await lire(`${base}, client_precision, requerant_autre_nom, expertises_ids`);
+  if (error) ({ data, error } = await lire(`${base}, client_precision, expertises_ids`));
   if (error) ({ data, error } = await lire(`${base}, client_precision`));
   if (error) ({ data, error } = await lire(base));
   if (error) return [];
