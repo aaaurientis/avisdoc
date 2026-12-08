@@ -29,6 +29,8 @@ import { dansLaPlage, type Plage } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { AxeMois, Choix, boutonCls, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro from "../../components/NomPro";
+import { avecPatients, diagnostics, nombrePatients } from "../../lib/patients";
+import { CarteDiagnostic, CartePatients, CartePhotos, CarteReponses, TableRequerants } from "./ExpertisesPatients";
 import { pourResultats, requisMasque } from "../../lib/masquage";
 
 /** Les raccourcis de période, ou deux dates (« Dates… »), comme dans la Vue globale des journées. */
@@ -78,6 +80,13 @@ export default function Expertises() {
   // Résultats : sans les requis masqués (Admin › Réglages › Statistiques) ; volumes : tout.
   const rRes = useMemo(() => resumer(pourResultats(liste)), [liste]);
   const exereses = pourResultats(liste).filter(estExerese).length;
+  // Nouveau format (déc. 2026) : patients, diagnostic préliminaire, photos, réponses.
+  const nouveau = useMemo(() => avecPatients(liste), [liste]);
+  const patients = useMemo(() => (nouveau ? nombrePatients(liste) : 0), [liste, nouveau]);
+  const diag = useMemo(() => (nouveau ? diagnostics(pourResultats(liste)) : null), [liste, nouveau]);
+  const demandes = rRes.recommandations.filter((p) => /ex[ée]r[èe]se|^consultation dermatologique$/i.test(p.cle)).reduce((s, p) => s + p.nombre, 0);
+  const renseignees = rRes.recommandations.filter((p) => p.cle !== "(non renseigné)").reduce((s, p) => s + p.nombre, 0);
+  const nDiag = (cle: string) => diag?.parts.find((p) => p.cle === cle)?.nombre ?? 0;
 
   return (
     <div>
@@ -163,6 +172,20 @@ export default function Expertises() {
             </div>
           )}
 
+          {nouveau && diag ? (
+            <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <Kpi label="Avis rendus" valeur={nombre(r.total)} pied={`${nombre(patients)} patients · ${nombre(r.requerants)} requérants · ${r.requis.length} requis`} />
+              {resultatsVisibles(rRes.total) ? (
+                <>
+                  <Kpi label="Consultation ou exérèse" valeur={nombre(demandes)} pied={`${pct(demandes, renseignees)} % des avis · dont ${nombre(exereses)} exérèses`} />
+                  <Kpi label="Carcinome suspecté (CA)" valeur={resultatsVisibles(diag.renseignes) ? nombre(nDiag("Carcinome (CA)")) : MASQUE} pied={resultatsVisibles(diag.renseignes) ? `${pct(nDiag("Carcinome (CA)"), diag.renseignes)} % des diagnostics renseignés` : MOTIF_MASQUE} />
+                  <Kpi label="Mélanome suspecté (ML)" valeur={resultatsVisibles(diag.renseignes) ? nombre(nDiag("Mélanome (ML)")) : MASQUE} pied={resultatsVisibles(diag.renseignes) ? `${pct(nDiag("Mélanome (ML)"), diag.renseignes)} % des diagnostics renseignés` : MOTIF_MASQUE} />
+                </>
+              ) : (
+                <Kpi label="Résultats" valeur={MASQUE} pied={MOTIF_MASQUE} />
+              )}
+            </div>
+          ) : (
           <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Kpi label="Avis rendus" valeur={nombre(r.total)} pied={`${nombre(r.requerants)} requérants · ${r.requis.length} requis`} />
             <Kpi label="En journée" valeur={nombre(r.enJournee)} pied={`${pct(r.enJournee, r.total)} % des avis`} />
@@ -177,17 +200,12 @@ export default function Expertises() {
               <Kpi label="Exérèses indispensables" valeur={MASQUE} pied={MOTIF_MASQUE} />
             )}
           </div>
+          )}
 
           {r.total === 0 ? (
             <Card className="p-6 text-sm text-muted-foreground">Aucun avis pour ces filtres.</Card>
           ) : (
             <>
-              <Card className="mb-6 p-[22px]">
-                <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Avis par mois</h2>
-                <p className="mb-4 text-[12.5px] text-muted-foreground">Selon la date d'envoi de la demande.</p>
-                <BarresMois liste={liste} />
-              </Card>
-
               <div className="mb-6 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
                 <Card className="p-[22px]">
                   <h2 className="mb-4 font-display text-lg font-semibold text-avisdoc-ink">Recommandations</h2>
@@ -202,6 +220,7 @@ export default function Expertises() {
                     </p>
                   )}
                 </Card>
+                {nouveau ? <CarteDiagnostic liste={liste} /> : (
                 <Card className="p-[22px]">
                   <h2 className="mb-1 font-display text-lg font-semibold text-avisdoc-ink">Délai de traitement</h2>
                   <p className="mb-4 text-[12.5px] text-muted-foreground">
@@ -218,7 +237,43 @@ export default function Expertises() {
                     <p className="text-sm text-muted-foreground">Aucun délai mesuré sur ces filtres.</p>
                   )}
                 </Card>
+                )}
               </div>
+
+              <Card className="mb-6 p-[22px]">
+                <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Avis par mois</h2>
+                <p className="mb-4 text-[12.5px] text-muted-foreground">Selon la date d'envoi de la demande.</p>
+                <BarresMois liste={liste} />
+              </Card>
+
+              {nouveau && (
+                <div className="mb-6 grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+                  <Card className="p-[22px]">
+                  <h2 className="mb-1 font-display text-lg font-semibold text-avisdoc-ink">Délai de traitement</h2>
+                  <p className="mb-4 text-[12.5px] text-muted-foreground">
+                    De l'envoi à la réponse. Mesuré sur {nombre(r.delais.mesures)} avis ({pct(r.delais.mesures, r.total)} %) : l'export ne le donne que pour les avis récents.
+                  </p>
+                  {r.delais.mesures ? (
+                    <div className="grid grid-cols-2 gap-4">
+                      <Mesure label="Médiane" valeur={heures(r.delais.mediane)} />
+                      <Mesure label="Moyenne" valeur={heures(r.delais.moyenne)} />
+                      <Mesure label="9 avis sur 10 en moins de" valeur={heures(r.delais.p90)} />
+                      <Mesure label="Sous 24 h / 48 h" valeur={`${pct(r.delais.sous24h, r.delais.mesures)} % / ${pct(r.delais.sous48h, r.delais.mesures)} %`} />
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Aucun délai mesuré sur ces filtres.</p>
+                  )}
+                </Card>
+                  <CarteReponses liste={liste} />
+                </div>
+              )}
+              {nouveau && (
+                <div className="mb-6 flex flex-col gap-5">
+                  <CartePatients liste={liste} />
+                  <CartePhotos liste={liste} />
+                </div>
+              )}
+              {nouveau && <TableRequerants liste={liste} />}
 
               <Card className="overflow-hidden">
                 <div className="border-b border-border px-5 py-3.5">

@@ -23,6 +23,7 @@ import {
 } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { requisMasque } from "../../lib/masquage";
+import { nombrePatients } from "../../lib/patients";
 import { CadreJournees, Choix, ListeJourneesGroupees, boutonCls, capitale, jour, selectCls } from "./commun";
 import { cleLieu, useLieuxDermatos } from "./DermatosProches";
 import { cleDe, useFichesLogistiques } from "../../data/logistiqueRepo";
@@ -55,6 +56,8 @@ function Contenu() {
   // Journée terminée : on affiche le nombre d'expertises rendues.
   const { index } = useExpertisesStats();
   const avisDe = (j: JourneeDepistage) => (estPassee(j, auj) ? (index.get(cleJournee(j))?.length ?? 0) : 0);
+  /** Patients distincts de la journée (nouveau format : patient_id ; sinon, un par avis). */
+  const patientsDe = (j: JourneeDepistage) => (estPassee(j, auj) ? nombrePatients(index.get(cleJournee(j)) ?? []) : 0);
   /** Avis d'une journée regroupée : ceux de ses créneaux, chacun une fois. */
   const avisDuGroupe = (js: JourneeDepistage[]) =>
     new Set(js.filter((j) => estPassee(j, auj)).flatMap((j) => (index.get(cleJournee(j)) ?? []).map((e) => e.id))).size;
@@ -175,11 +178,11 @@ function Contenu() {
                           TEINTE[etatDe(x, auj, reglesDe(x))],
                           creneau ? "ml-2.5 border-l-2 border-avisdoc-ink/40 text-[10px] opacity-90" : "text-[11px]",
                         )}
-                        title={`${x.client} · ${x.lieu}${creneau ? ` · créneau ${x.groupeRang}/${x.groupeTaille}` : ""}${avisDe(x) ? ` · ${avisDe(x)} avis` : ""}`}
+                        title={`${x.client} · ${x.lieu}${creneau ? ` · créneau ${x.groupeRang}/${x.groupeTaille}` : ""}${avisDe(x) ? ` · ${patientsDe(x)} patient${patientsDe(x) > 1 ? "s" : ""}, ${avisDe(x)} avis` : ""}`}
                       >
                         <span className="min-w-0 flex-1 truncate">{x.client}</span>
                         {creneau && <span className="shrink-0 rounded bg-white/70 px-1 text-[9.5px] font-bold text-avisdoc-ink">{x.groupeRang}/{x.groupeTaille}</span>}
-                        {avisDe(x) > 0 && <span className="shrink-0 font-bold text-avisdoc-ink">{avisDe(x)}</span>}
+                        {avisDe(x) > 0 && <span className="shrink-0 font-bold text-avisdoc-ink">{patientsDe(x)}</span>}
                       </span>
                     );
                     if (b.journees.length === 1) return puce(j);
