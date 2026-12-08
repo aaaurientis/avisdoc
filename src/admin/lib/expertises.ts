@@ -1,12 +1,16 @@
 import { affichageStats } from "./masquage";
 // Expertises — lecture de l'extraction CSV (une ligne = un avis) et calculs.
 //
+// Deux formats : l'ancien (nov. 2026 : « Identifiant dossier », « Date d'envoi »…) et le nouveau
+// (déc. 2026 : « id », « Date_de_création »…, dates en UTC, numéro de journée dans « jour_de_l'événement »,
+// requis par e-mail). Le serveur ne transmet que les colonnes utiles (_shared/extraction-expertises.ts).
 // Une expertise faite lors d'une journée de dépistage porte Date événement + Lieu + Numéro journée :
 // ce triplet retrouve sa journée sans ambiguïté (vérifié sur l'extraction du 14/11/2026).
 // Les autres (colonnes vides) sont des téléexpertises hors journée.
 // Fonctions pures : testées dans expertises.test.ts.
 
 import { decouperCsv, jourDe, nettoyer, type JourneeDepistage } from "./journees";
+import { COLONNES_EXPERTISES, normaliserEntete, type ChampExpertise } from "../../../supabase/functions/_shared/extraction-expertises";
 
 export interface Expertise {
   id: string;
@@ -19,6 +23,8 @@ export interface Expertise {
   requerant: string;
   profession: string;
   requis: string;
+  /** Nouveau format (déc. 2026) : e-mail du requis ; `requis` porte alors son nom (journées) ou un nom tiré de l'e-mail. */
+  requisEmail?: string;
   recommandation: string;
   delaiRecoJours: number | null;
   urgent: boolean;
@@ -27,40 +33,57 @@ export interface Expertise {
   date: string;
   lieu: string;
   numero: number | null;
+  /** Nouveau format (déc. 2026) — patient pseudonymisé : identifiant, sexe, année de naissance, département. */
+  patientId?: string;
+  sexe?: "F" | "H" | "";
+  anneeNaissance?: number | null;
+  departementPatient?: string;
+  /** Réponse rédigée par le requis (texte libre). */
+  reponseTexte?: string;
+  /** Diagnostic préliminaire : « CA » (carcinome), « ML » (mélanome), « Non concerné » ou vide. */
+  diagnostic?: string;
+  /** Zone de chaque photo du dossier (« teteVisage », « hautDuDos »… ; « ? » : non précisée). */
+  photos?: string[];
   /** Rattachée à une journée historique (recomposée : envoyée hors planning avant la plateforme). */
   historique?: boolean;
 }
 
-const normaliser = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+const normaliser = normaliserEntete;
 
-const COLONNES: Record<string, keyof Expertise> = {
-  "identifiant dossier": "id",
-  "date d envoi": "envoi",
-  "date d affectation": "affectation",
-  "date de reponse": "reponse",
-  "delai de traitement h": "delaiH",
-  requerant: "requerant",
-  "profession requerant": "profession",
-  requis: "requis",
-  recommandation: "recommandation",
-  "delai recommande jours": "delaiRecoJours",
-  urgence: "urgent",
-  statut: "statut",
-  "date evenement": "date",
-  lieu: "lieu",
-  "numero journee": "numero",
-};
+/** Colonnes attendues dans l'ancien format (signalées si absentes) ; le statut est facultatif (absent depuis décembre 2026). */
+const ATTENDUES: ChampExpertise[] = ["id", "envoi", "affectation", "reponse", "delaiH", "requerant", "profession", "requis", "recommandation", "delaiRecoJours", "urgent", "date", "lieu", "numero"];
 
 const nombreOuRien = (v: string): number | null => {
   const s = v.replace(",", ".");
   return s && Number.isFinite(Number(s)) ? Number(s) : null;
 };
+
+const PARIS = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** « 2026-12-08T21:05:31.000Z » (UTC) → « 2026-12-08 22:05 » (heure de Paris) ; les autres formats sont gardés. */
+export function heureParis(v: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(v)) return v;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  const p = Object.fromEntries(PARIS.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+/** Professions du nouveau format (codes) → libellés. */
+const PROFESSIONS: Record<string, string> = { infirmier: "Infirmier(e)", infirmiere: "Infirmier(e)", medecinrequrent: "Médecin", medecinrequerant: "Médecin", medecin: "Médecin" };
+const profession = (v: string) => PROFESSIONS[v.toLowerCase().replace(/[^a-z]/g, "")] ?? v;
+
+/** « alice.martin@exemple.fr » → « Alice Martin » (à défaut du nom, retrouvé par les journées). */
+export function nomDeEmail(email: string): string {
+  const local = email.split("@")[0] ?? email;
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    // Préfixes de comptes (« teleexpert.prenom.nom@… », « dr.nom@… ») et chiffres retirés.
+    .filter((m, i) => !(i === 0 && /^(tele-?expert|teleexpertise|dr|docteur|pr)$/i.test(m)) && !/^\d+$/.test(m))
+    .map((m) => m[0].toUpperCase() + m.slice(1).toLowerCase())
+    .join(" ");
+}
 
 export interface ExtractionExpertises {
   expertises: Expertise[];
@@ -69,39 +92,113 @@ export interface ExtractionExpertises {
 
 export function lireExpertises(texte: string): ExtractionExpertises {
   const [entete, ...corps] = decouperCsv(texte);
-  if (!entete) return { expertises: [], colonnesManquantes: Object.keys(COLONNES) };
-  const index = new Map<keyof Expertise, number>();
+  if (!entete) return { expertises: [], colonnesManquantes: ATTENDUES };
+  // Un champ peut venir de plusieurs colonnes (ancien et nouveau nom) : la première non vide gagne.
+  const index = new Map<ChampExpertise, number[]>();
   entete.forEach((c, i) => {
-    const champ = COLONNES[normaliser(c)];
-    if (champ && !index.has(champ)) index.set(champ, i);
+    const champ = (COLONNES_EXPERTISES as Record<string, ChampExpertise>)[normaliser(c)];
+    if (champ) index.set(champ, [...(index.get(champ) ?? []), i]);
   });
   const expertises = corps.map((cellules) => {
-    const v = (champ: keyof Expertise) => {
-      const i = index.get(champ);
-      return i === undefined ? "" : nettoyer(cellules[i]);
+    const v = (champ: ChampExpertise) => {
+      for (const i of index.get(champ) ?? []) {
+        const x = nettoyer(cellules[i]);
+        if (x) return x;
+      }
+      return "";
     };
+    const requis = v("requis");
+    const email = requis.includes("@") ? requis.toLowerCase() : undefined;
     return {
       id: v("id"),
-      envoi: v("envoi"),
-      affectation: v("affectation"),
-      reponse: v("reponse"),
+      envoi: heureParis(v("envoi")),
+      affectation: heureParis(v("affectation")),
+      reponse: heureParis(v("reponse")),
       delaiH: nombreOuRien(v("delaiH")),
       requerant: v("requerant"),
-      profession: v("profession"),
-      requis: v("requis"),
-      recommandation: v("recommandation"),
+      profession: profession(v("profession")),
+      requis: email ? nomDeEmail(email) : requis,
+      ...(email ? { requisEmail: email } : {}),
+      recommandation: v("recommandation").replace(/\s+/g, " "),
       delaiRecoJours: nombreOuRien(v("delaiRecoJours")),
       urgent: /^(oui|yes|true|1)$/i.test(v("urgent")),
       statut: v("statut"),
       date: jourDe(v("date")),
       lieu: v("lieu"),
       numero: nombreOuRien(v("numero")),
+      ...(index.has("patientId") ? nouveauxChamps(v) : {}),
     } satisfies Expertise;
   });
-  const colonnesManquantes = Object.entries(COLONNES)
-    .filter(([, champ]) => !index.has(champ))
-    .map(([nom]) => nom);
+  const colonnesManquantes = ATTENDUES.filter((champ) => !index.has(champ));
   return { expertises, colonnesManquantes };
+}
+
+const ENTITES: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", eacute: "é", egrave: "è", ecirc: "ê", agrave: "à", acirc: "â", ccedil: "ç", ocirc: "ô", ucirc: "û", icirc: "î", iuml: "ï", euml: "ë", aelig: "æ", oelig: "œ", rsquo: "’", laquo: "«", raquo: "»", hellip: "…" };
+
+/** La réponse du requis est saisie en HTML : texte brut, sans balises ni entités. */
+export function texteBrut(html: string): string {
+  return html
+    .replace(/<\s*(br|\/p|\/div|\/li)[^>]*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === "#") {
+        const c = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+        return Number.isFinite(c) ? String.fromCodePoint(c) : m;
+      }
+      return ENTITES[e.toLowerCase()] ?? m;
+    })
+    .replace(/[ \t\u00a0]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .trim();
+}
+
+/** Champs du nouveau format (patient, réponse, diagnostic, photos). */
+function nouveauxChamps(v: (champ: ChampExpertise) => string): Partial<Expertise> {
+  const sexe = v("sexe").toLowerCase();
+  const annee = nombreOuRien(v("anneeNaissance"));
+  const dep = v("departementPatient").toUpperCase();
+  const photos = v("photos");
+  return {
+    patientId: v("patientId"),
+    sexe: /^(f|female|femme)$/.test(sexe) ? "F" : /^(m|h|male|homme)$/.test(sexe) ? "H" : "",
+    // Année plausible seulement (saisies « 19 », « 19855 »… écartées).
+    anneeNaissance: annee !== null && annee >= 1900 && annee <= new Date().getFullYear() ? annee : null,
+    // « 1 » → « 01 » ; Corse et outre-mer gardés tels quels.
+    departementPatient: /^\d$/.test(dep) ? `0${dep}` : dep,
+    reponseTexte: texteBrut(v("reponseTexte")),
+    diagnostic: v("diagnostic"),
+    photos: photos ? photos.split("|") : [],
+  };
+}
+
+/**
+ * Nouveau format : le requis est un e-mail. Son nom est retrouvé dans les journées où il a rendu
+ * des avis (colonne Requis de l'extraction des journées) ; à défaut, il est tiré de l'e-mail.
+ * Renvoie le même tableau si rien ne change.
+ */
+export function nommerRequis(expertises: Expertise[], journees: JourneeDepistage[]): Expertise[] {
+  if (!expertises.some((e) => e.requisEmail)) return expertises;
+  const index = parJournee(expertises);
+  const votes = new Map<string, Map<string, number>>();
+  for (const j of journees) {
+    if (!j.requis) continue;
+    for (const e of index.get(cleJournee(j)) ?? []) {
+      if (!e.requisEmail) continue;
+      const v = votes.get(e.requisEmail) ?? new Map<string, number>();
+      v.set(j.requis, (v.get(j.requis) ?? 0) + 1);
+      votes.set(e.requisEmail, v);
+    }
+  }
+  const nom = new Map([...votes].map(([email, v]) => [email, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
+  let change = false;
+  const out = expertises.map((e) => {
+    if (!e.requisEmail) return e;
+    const n = nom.get(e.requisEmail) ?? nomDeEmail(e.requisEmail);
+    if (n === e.requis) return e;
+    change = true;
+    return { ...e, requis: n };
+  });
+  return change ? out : expertises;
 }
 
 // ── Rattachement aux journées ────────────────────────────────────────────────

@@ -8,7 +8,8 @@
 // Actions :
 //   "lister"            → les fichiers .csv du bucket (sous le préfixe configuré) ;
 //                         { type: "expertises" } → ceux du dossier des expertises
-//   "lire" { keys[] }   → le contenu texte de ces fichiers (50 au plus par appel)
+//   "lire" { keys[] }   → le contenu texte de ces fichiers (50 au plus par appel) ; pour les
+//                         expertises, seulement les colonnes lues par le Hub (_shared/extraction-expertises.ts)
 //
 // Secrets (Supabase → Edge Functions → Secrets) :
 //   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   clé d'un utilisateur IAM en lecture seule
@@ -19,6 +20,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
+import { decoderTexte, reduireExpertises } from "../_shared/extraction-expertises.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -109,17 +111,6 @@ async function lister(prefixe: string): Promise<Fichier[]> {
   return fichiers;
 }
 
-/** Les exports Excel sont souvent en Windows-1252 : on tente l'UTF-8 strict, sinon on bascule. */
-function decoder(octets: Uint8Array): string {
-  let texte: string;
-  try {
-    texte = new TextDecoder("utf-8", { fatal: true }).decode(octets);
-  } catch {
-    texte = new TextDecoder("windows-1252").decode(octets);
-  }
-  return texte.replace(/^\uFEFF/, "");
-}
-
 const cleSure = (key: unknown): key is string =>
   typeof key === "string" &&
   (key.startsWith(PREFIXE) || key.startsWith(PREFIXE_EXPERTISES)) &&
@@ -130,7 +121,9 @@ async function lire(key: string): Promise<string> {
   const chemin = key.split("/").map(encodeURIComponent).join("/");
   const res = await s3(`/${chemin}`);
   if (!res.ok) throw new Error(`S3 ${res.status} sur ${key}`);
-  return decoder(new Uint8Array(await res.arrayBuffer()));
+  const texte = decoderTexte(new Uint8Array(await res.arrayBuffer()));
+  // Expertises : seules les colonnes lues par le Hub quittent le serveur (pas de données médicales).
+  return key.startsWith(PREFIXE_EXPERTISES) || /expertise/i.test(key.split("/").pop() ?? "") ? reduireExpertises(texte) : texte;
 }
 
 Deno.serve(async (req: Request) => {
