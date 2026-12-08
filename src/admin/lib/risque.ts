@@ -20,6 +20,12 @@ export interface AvisZone {
   mois: number | null;
   /** Secteur du public dépisté (lib/secteurs) ; absent : pas de correction par secteur. */
   secteur?: string;
+  /**
+   * Facteurs individuels du patient (« Âge : 60-74 ans », « Sexe : homme », « Phototype clair : oui »…),
+   * niveaux de référence omis. Ils corrigent l'attendu : une zone n'est « à risque » que si elle a plus
+   * d'avis positifs que ne l'expliquent l'âge, le sexe et l'interrogatoire de ses patients.
+   */
+  facteurs?: string[];
   positif: boolean;
 }
 
@@ -59,6 +65,8 @@ export interface Modele {
   saisons: number[];
   /** Effet de chaque secteur sur l'échelle logit (0 = moyenne). */
   secteurs: Map<string, number>;
+  /** Effet de chaque facteur individuel (logit, rapport des cotes = exp) et son écart-type. */
+  facteurs: Map<string, { effet: number; ecartType: number }>;
   /** Probabilité attendue de chaque avis, dans l'ordre d'entrée. */
   attendus: number[];
 }
@@ -68,28 +76,33 @@ export interface Modele {
  * `lambdaRequis` : pénalité des effets requis (plus elle est forte, plus un requis à peu d'avis
  * est ramené vers la moyenne). Les saisons sont faiblement pénalisées.
  */
-export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison = 0.5, lambdaSecteur = 0.5): Modele {
+export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison = 0.5, lambdaSecteur = 0.5, lambdaFacteur = 0.5): Modele {
   const lesRequis = [...new Set(avis.map((a) => a.requis))].sort();
   const indexRequis = new Map(lesRequis.map((r, i) => [r, 1 + i]));
   const lesSecteurs = [...new Set(avis.map((a) => a.secteur).filter((x): x is string => !!x))].sort();
   const colSaison = (s: number) => 1 + lesRequis.length + s;
   const indexSecteur = new Map(lesSecteurs.map((x, i) => [x, colSaison(4) + i]));
-  const nbParam = 1 + lesRequis.length + 4 + lesSecteurs.length;
+  const lesFacteurs = [...new Set(avis.flatMap((a) => a.facteurs ?? []))].sort();
+  const debutFacteurs = colSaison(4) + lesSecteurs.length;
+  const indexFacteur = new Map(lesFacteurs.map((x, i) => [x, debutFacteurs + i]));
+  const nbParam = debutFacteurs + lesFacteurs.length;
   const penalite = Array.from({ length: nbParam }, (_, j) =>
-    j === 0 ? 0 : j < colSaison(0) ? lambdaRequis : j < colSaison(4) ? lambdaSaison : lambdaSecteur,
+    j === 0 ? 0 : j < colSaison(0) ? lambdaRequis : j < colSaison(4) ? lambdaSaison : j < debutFacteurs ? lambdaSecteur : lambdaFacteur,
   );
   const colonnes = avis.map((a) => {
     const c = [0, indexRequis.get(a.requis)!];
     const s = saisonDe(a.mois);
     if (s !== null) c.push(colSaison(s));
     if (a.secteur) c.push(indexSecteur.get(a.secteur)!);
+    for (const f of new Set(a.facteurs ?? [])) c.push(indexFacteur.get(f)!);
     return c;
   });
   const moyenne = avis.length ? avis.filter((a) => a.positif).length / avis.length : 0.5;
   const beta = new Array<number>(nbParam).fill(0);
   beta[0] = Math.log(Math.min(0.999, Math.max(0.001, moyenne)) / (1 - Math.min(0.999, Math.max(0.001, moyenne))));
+  let H: number[][] = [];
   for (let iter = 0; iter < 50; iter++) {
-    const H = Array.from({ length: nbParam }, () => new Array<number>(nbParam).fill(0));
+    H = Array.from({ length: nbParam }, () => new Array<number>(nbParam).fill(0));
     const g = new Array<number>(nbParam).fill(0);
     avis.forEach((a, i) => {
       const cols = colonnes[i];
@@ -118,6 +131,15 @@ export function ajusterModele(avis: AvisZone[], lambdaRequis = 2, lambdaSaison =
     requis: new Map(lesRequis.map((r) => [r, beta[indexRequis.get(r)!]])),
     saisons: [0, 1, 2, 3].map((s) => beta[colSaison(s)]),
     secteurs: new Map(lesSecteurs.map((x) => [x, beta[indexSecteur.get(x)!]])),
+    // Écart-type : racine de la diagonale de l'inverse de la hessienne (pénalisée) au dernier pas.
+    facteurs: new Map(
+      lesFacteurs.map((x) => {
+        const j = indexFacteur.get(x)!;
+        const e = new Array<number>(nbParam).fill(0);
+        e[j] = 1;
+        return [x, { effet: beta[j], ecartType: Math.sqrt(Math.max(0, resoudre(H, e)[j])) }];
+      }),
+    ),
     attendus: colonnes.map((cols) => sigmoide(cols.reduce((s, j) => s + beta[j], 0))),
   };
 }

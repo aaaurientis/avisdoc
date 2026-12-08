@@ -87,3 +87,24 @@ describe("taux normalisé par zone", () => {
     expect(avec.modele.secteurs.get("btp")!).toBeGreaterThan(avec.modele.secteurs.get("services")!);
   });
 });
+
+describe("facteurs individuels", () => {
+  // Zone A : patients âgés (plus d'avis positifs) ; zone B : jeunes. À âge égal, même risque.
+  const avis: AvisZone[] = [];
+  for (let i = 0; i < 400; i++) {
+    const age = i % 2 === 0;
+    // Âgés : 40 % de positifs ; jeunes : 10 %, quelle que soit la zone.
+    const positif = age ? i % 10 < 4 : i % 20 === 1;
+    avis.push({ zone: age ? "A" : "B", requis: "R", mois: 6, facteurs: age ? ["Âge : 75 ans et plus"] : [], positif });
+  }
+  it("estime l'effet du facteur et ne fait plus ressortir la zone âgée", () => {
+    const avec = analyserZones(avis);
+    const sans = analyserZones(avis.map((a) => ({ ...a, facteurs: undefined })));
+    const cote = Math.exp(avec.modele.facteurs.get("Âge : 75 ans et plus")!.effet);
+    expect(cote).toBeGreaterThan(4);
+    expect(cote).toBeLessThan(7);
+    expect(avec.modele.facteurs.get("Âge : 75 ans et plus")!.ecartType).toBeGreaterThan(0);
+    expect(sans.zones.find((z) => z.zone === "A")!.ratio).toBeGreaterThan(1.4);
+    expect(Math.abs(avec.zones.find((z) => z.zone === "A")!.ratio - 1)).toBeLessThan(0.05);
+  });
+});

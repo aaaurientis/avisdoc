@@ -542,3 +542,34 @@ export function horsJournee(liste: Expertise[], comptes: Map<string, CompteReque
     lignes,
   };
 }
+
+// ── Facteurs individuels pour le modèle des zones à risque ──────────────────
+
+/** Questions de l'interrogatoire retenues comme facteurs de risque de cancer cutané. */
+export const QUESTIONS_RISQUE = [
+  ["atcdCancer", "Antécédent de cancer cutané"],
+  ["atcdFamilial", "Antécédent familial de mélanome"],
+  ["phototypeClair", "Phototype clair"],
+  ["immunodepression", "Immunodépression"],
+] as const;
+
+/** Références (sans facteur) : femme, 45-59 ans, réponse « non » à chaque question. */
+export const REFERENCES_RISQUE = "femme de 45 à 59 ans, « non » à chaque question";
+
+/**
+ * Facteurs individuels d'un dossier (âge, sexe, interrogatoire), niveaux de référence omis.
+ * Ancien format (sans données patient) : aucun facteur.
+ */
+export function facteursPatient(e: Expertise): string[] | undefined {
+  if (!e.interrogatoire) return undefined;
+  const f: string[] = [];
+  const age = trancheAge(e.anneeNaissance, Number(e.envoi.slice(0, 4)));
+  if (age !== "45-59 ans") f.push(`Âge : ${age === "Âge inconnu" ? "inconnu" : age}`);
+  if (e.sexe === "H") f.push("Sexe : homme");
+  else if (e.sexe !== "F") f.push("Sexe : non renseigné");
+  for (const [cle, label] of QUESTIONS_RISQUE) {
+    const r = e.interrogatoire[cle];
+    if (r !== "Non") f.push(`${label} : ${r === "Oui" ? "oui" : r === "Inconnue" ? "inconnue" : "non renseigné"}`);
+  }
+  return f;
+}

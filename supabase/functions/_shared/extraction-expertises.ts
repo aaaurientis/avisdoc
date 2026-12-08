@@ -51,6 +51,11 @@ export const COLONNES_EXPERTISES = {
   "patient departement": "departementPatient",
   "reponse text": "reponseTexte",
   "diagnostic preliminaire": "diagnostic",
+  // Interrogatoire : réponses fermées (Oui / Non / Inconnue), facteurs de risque de cancer cutané.
+  "antecedents de cancers cutanes connus": "atcdCancer",
+  "antecedent familial de melanome": "atcdFamilial",
+  "phototype clair": "phototypeClair",
+  immunodepression: "immunodepression",
   /** Calculée par reduireExpertises : zone de chaque photo (files.N.BodyPart), séparées par « | ». */
   "zones photos": "photos",
 } as const;
