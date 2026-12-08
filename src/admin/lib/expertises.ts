@@ -9,7 +9,7 @@ import { affichageStats } from "./masquage";
 // Les autres (colonnes vides) sont des téléexpertises hors journée.
 // Fonctions pures : testées dans expertises.test.ts.
 
-import { decouperCsv, jourDe, nettoyer, type JourneeDepistage } from "./journees";
+import { decouperCsv, jourDe, nettoyer, type JourneeDepistage, type LigneHistorique } from "./journees";
 import { COLONNES_EXPERTISES, normaliserEntete, type ChampExpertise } from "../../../supabase/functions/_shared/extraction-expertises";
 
 export interface Expertise {
@@ -233,6 +233,62 @@ export function marquerHistorique(expertises: Expertise[], idsHistoriques: Itera
   const ids = new Set(idsHistoriques);
   if (!ids.size && !expertises.some((e) => e.historique)) return expertises;
   return expertises.map((e) => (ids.has(e.id) === !!e.historique ? e : { ...e, historique: ids.has(e.id) }));
+}
+
+/** Le requérant d'une expertise (e-mail du nouveau format, nom de l'ancien) est-il celui de la ligne ? */
+function memeRequerant(requerant: string, l: LigneHistorique): boolean {
+  const r = normaliser(requerant.split("@")[0]);
+  if (!r) return false;
+  const colle = r.replace(/ /g, "");
+  const noms = [l.requerant_nom, l.requerant_autre_nom ?? ""].flatMap((n) => normaliser(n).split(" ")).filter((m) => m.length >= 3);
+  // « egamet », « euphrasie.gamet », « Gamet Euphrasie » : le nom de famille suffit, collé ou en mot.
+  return noms.some((m) => (m.length >= 4 ? colle.includes(m) : ` ${r} `.includes(` ${m} `)));
+}
+
+export interface Recomposition {
+  lignes: LigneHistorique[];
+  /** Dossiers retrouvés par leur identifiant (rattachement enregistré). */
+  retrouves: number;
+  /** Dossiers rattachés à nouveau par requérant + jour d'envoi (identifiants absents de l'extraction). */
+  rattaches: number;
+  /** Lignes sans aucune expertise dans l'extraction. */
+  sansExpertise: number;
+}
+
+/**
+ * Recompose les journées historiques sur l'extraction affichée. Les identifiants enregistrés
+ * (journees_historique.expertises_ids) qui sont dans l'extraction sont gardés ; pour une ligne dont
+ * aucun ne l'est (identifiants d'un autre format, rattachement jamais fait), ses expertises sont
+ * retrouvées comme lors de la reconstitution : même requérant, envoyées le jour de la journée, hors
+ * planning (sans journée dans l'export). Un dossier n'est rattaché qu'à une ligne.
+ */
+export function recomposerHistorique(lignes: LigneHistorique[], expertises: Expertise[]): Recomposition {
+  const r: Recomposition = { lignes, retrouves: 0, rattaches: 0, sansExpertise: 0 };
+  if (!lignes.length || !expertises.length) return r;
+  const ids = new Set(expertises.map((e) => e.id));
+  const pris = new Set<string>();
+  const gardes = lignes.map((l) => [...new Set((l.expertises_ids ?? []).filter((id) => ids.has(id)))]);
+  gardes.flat().forEach((id) => pris.add(id));
+  // Hors planning, par jour d'envoi.
+  const parJour = new Map<string, Expertise[]>();
+  for (const e of expertises) {
+    if (dansExport(e) || !e.envoi || pris.has(e.id)) continue;
+    const j = e.envoi.slice(0, 10);
+    parJour.set(j, [...(parJour.get(j) ?? []), e]);
+  }
+  r.lignes = lignes.map((l, k) => {
+    let liste = gardes[k];
+    if (liste.length) r.retrouves += liste.length;
+    else {
+      liste = (parJour.get(l.date) ?? []).filter((e) => !pris.has(e.id) && memeRequerant(e.requerant, l)).map((e) => e.id);
+      liste.forEach((id) => pris.add(id));
+      r.rattaches += liste.length;
+    }
+    if (!liste.length) r.sansExpertise++;
+    const avant = l.expertises_ids ?? [];
+    return liste.length === avant.length && liste.every((id, i) => id === avant[i]) ? l : { ...l, expertises_ids: liste };
+  });
+  return r;
 }
 
 /**

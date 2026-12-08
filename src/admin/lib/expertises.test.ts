@@ -113,6 +113,17 @@ describe("nouveau format (décembre 2026)", async () => {
     expect(r.split("\n")[1].endsWith('"?"')).toBe(true);
   });
 
+  it("réduit directement les octets, comme le texte décodé", () => {
+    expect(reduireExpertises(octets)).toBe(reduireExpertises(decoderTexte(octets)));
+    // BOM UTF-8, fins de ligne CRLF, cellule sur deux lignes, guillemets échappés, Windows-1252.
+    const csv = '\uFEFFid;recommendation;Reponse_text;files.0.URL;files.0.BodyPart\r\n"x1";"Exérèse";"ligne 1\r\nligne ""2""";"u";"dos"\r\n\r\n"x2";;;;\r\n';
+    const attendu = '"id","recommendation","Reponse_text","zones_photos"\n"x1","Exérèse","ligne 1\r\nligne ""2""","dos"\n"x2","","",""';
+    expect(reduireExpertises(new TextEncoder().encode(csv))).toBe(attendu);
+    const win = Uint8Array.from([...csv.slice(1)].map((c) => (c === "é" ? 0xe9 : c === "è" ? 0xe8 : c.charCodeAt(0))));
+    expect(reduireExpertises(win)).toBe(attendu);
+    expect(reduireExpertises(csv)).toBe(attendu);
+  });
+
   it("lit le nouveau format", () => {
     const { expertises, colonnesManquantes } = lireExpertises(reduireExpertises(decoderTexte(octets)));
     expect(colonnesManquantes).toEqual([]);

@@ -285,6 +285,8 @@ export interface LigneHistorique {
   code_postal: string | null;
   requerant_nom: string;
   requerant_prenom: string;
+  /** Nom de naissance / d'usage noté dans le suivi. */
+  requerant_autre_nom?: string | null;
   requis: string | null;
   /** Identifiants de dossier des expertises du requérant ce jour-là (migration 0105). */
   expertises_ids?: string[] | null;

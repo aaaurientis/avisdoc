@@ -11,7 +11,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { ajouterHistorique, lireExtraction, type Extraction, type FichierS3, type JourneeDepistage, type LigneHistorique } from "../lib/journees";
 import { rapprocher, reglesDe, typologieDuClient, type Affectation, type Rapprochement, type Regles, type Typologie } from "../lib/typologies";
 import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
-import { indexerHistorique, lireExpertises, marquerHistorique, nommerRequis, parJournee, type Expertise } from "../lib/expertises";
+import { indexerHistorique, lireExpertises, marquerHistorique, nommerRequis, parJournee, recomposerHistorique, type Expertise, type Recomposition } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
 
 export interface EtatJournees {
@@ -156,9 +156,11 @@ export interface EtatExpertises {
   fichiers: FichierS3[];
   /** Pourquoi rien n'a été lu (pas de fichier « expertise », erreur S3…). */
   info: string | null;
+  /** Journées historiques recomposées sur cette extraction (dossiers retrouvés, rattachés à nouveau). */
+  recomposition: Omit<Recomposition, "lignes"> | null;
 }
 
-let etatExp: EtatExpertises = { statut: "initial", source: null, expertises: [], colonnesManquantes: [], index: new Map(), fichiers: [], info: null };
+let etatExp: EtatExpertises = { statut: "initial", source: null, expertises: [], colonnesManquantes: [], index: new Map(), fichiers: [], info: null, recomposition: null };
 const abonnesExp = new Set<() => void>();
 
 function changerExp(p: Partial<EtatExpertises>) {
@@ -169,10 +171,27 @@ function changerExp(p: Partial<EtatExpertises>) {
 /** Dossiers des journées historiques recomposées (journees_historique.expertises_ids). */
 const idsHistoriques = () => etat.historique.flatMap((l) => l.expertises_ids ?? []);
 
+/** Lignes de journees_historique telles qu'enregistrées ; `etat.historique` en est la recomposition. */
+let historiqueBrut: LigneHistorique[] = [];
+
+/**
+ * Recompose les journées historiques sur l'extraction des expertises affichée (dossiers retrouvés
+ * par identifiant, sinon par requérant + jour d'envoi), puis met à jour journées et index.
+ */
+function recomposer() {
+  const r = recomposerHistorique(historiqueBrut, etatExp.expertises);
+  const { lignes, ...bilan } = r;
+  etatExp = { ...etatExp, recomposition: etatExp.expertises.length && historiqueBrut.length ? bilan : null };
+  changer({ historique: lignes });
+}
+
 /** Journées historiques lues une fois, même sans ouvrir le module Journées (Statistiques, tableau de bord). */
 let historiqueLu: Promise<void> | null = null;
 function lireHistorique(): Promise<void> {
-  historiqueLu ??= listerHistorique().then((historique) => changer({ historique }));
+  historiqueLu ??= listerHistorique().then((historique) => {
+    historiqueBrut = historique;
+    recomposer();
+  });
   return historiqueLu;
 }
 
@@ -186,6 +205,7 @@ function appliquer(source: Source) {
   const expertises = nommerRequis(marquerHistorique(lues.expertises, idsHistoriques()), etat.extraction?.journees ?? []);
   const { colonnesManquantes } = lues;
   changerExp({ source, expertises, colonnesManquantes, index: indexer(expertises), info: null });
+  recomposer();
 }
 
 export async function chargerExpertises(): Promise<void> {

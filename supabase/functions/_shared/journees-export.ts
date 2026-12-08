@@ -10,6 +10,7 @@
 
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
 import { cleJournee, SEUIL_AIPD } from "./fiche-logistique.ts";
+import { COLONNES_EXPERTISES, lignesCsv, normaliserEntete, reduireExpertises, type ChampExpertise } from "./extraction-expertises.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const BUCKET = env("JOURNEES_S3_BUCKET") || "avisdoc-exports";
@@ -337,22 +338,41 @@ export interface IndexAvis {
 }
 
 export async function lireExpertisesParJournee(): Promise<IndexAvis> {
-  const idx: IndexAvis = { parCle: new Map(), parId: new Map() };
   const key = await derniereExtractionExpertises();
-  if (!key) return idx;
-  const { entete, corps } = await lireCsv(key);
-  const col = (n: string) => entete.indexOf(n);
-  const [iDate, iLieu, iNum, iReco, iDelai, iId] =
-    ["date evenement", "lieu", "numero journee", "recommandation", "delai de traitement h", "identifiant dossier"].map(col);
+  if (!key) return { parCle: new Map(), parId: new Map() };
+  const res = await s3(`/${key.split("/").map(encodeURIComponent).join("/")}`);
+  if (!res.ok) throw new Error(`S3 ${res.status} sur ${key}`);
+  return indexerAvis(new Uint8Array(await res.arrayBuffer()));
+}
+
+/**
+ * Index des avis d'une extraction des expertises. Extraction complète (571 colonnes, 20 Mo et plus) :
+ * réduite sur les octets aux colonnes utiles, ancien comme nouveau format (mêmes colonnes que le Hub).
+ */
+export function indexerAvis(octets: Uint8Array): IndexAvis {
+  const idx: IndexAvis = { parCle: new Map(), parId: new Map() };
+  const [entete, ...corps] = lignesCsv(reduireExpertises(octets));
+  const index = new Map<ChampExpertise, number[]>();
+  (entete ?? []).forEach((c, i) => {
+    const champ = (COLONNES_EXPERTISES as Record<string, ChampExpertise>)[normaliserEntete(c)];
+    if (champ) index.set(champ, [...(index.get(champ) ?? []), i]);
+  });
   for (const l of corps) {
-    const d = iDelai < 0 ? "" : nettoyer(l[iDelai]).replace(",", ".");
-    const avis: AvisBrut = { reco: iReco < 0 ? "" : nettoyer(l[iReco]).toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null };
-    const id = iId < 0 ? "" : nettoyer(l[iId]);
+    const v = (champ: ChampExpertise) => {
+      for (const i of index.get(champ) ?? []) {
+        const x = nettoyer(l[i]);
+        if (x) return x;
+      }
+      return "";
+    };
+    const d = v("delaiH").replace(",", ".");
+    const avis: AvisBrut = { reco: v("recommandation").replace(/\s+/g, " ").toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null };
+    const id = v("id");
     if (id) idx.parId.set(id, avis);
-    const date = iDate < 0 ? "" : jourDe(l[iDate]);
-    const num = iNum < 0 ? "" : nettoyer(l[iNum]);
+    const date = jourDe(v("date"));
+    const num = v("numero");
     if (!date || !num || !Number.isFinite(Number(num))) continue;
-    const k = cleExpertise(date, iLieu < 0 ? "" : nettoyer(l[iLieu]), Number(num));
+    const k = cleExpertise(date, v("lieu"), Number(num));
     idx.parCle.set(k, [...(idx.parCle.get(k) ?? []), avis]);
   }
   return idx;
