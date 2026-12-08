@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Expertise } from "./expertises";
 import { texteBrut } from "./expertises";
-import { diagnostics, expressionsFrequentes, lesionsCitees, libelleZone, nombrePatients, parRequerant, photos, profilPatients, trancheAge } from "./patients";
+import { diagnostics, dossiersMultiples, expressionsFrequentes, horsJournee, lesionsCitees, libelleZone, nombrePatients, parRequerant, photos, profilPatients, trancheAge } from "./patients";
 
 const e = (o: Partial<Expertise>): Expertise => ({
   id: Math.random().toString(36), envoi: "2026-10-01 10:00", affectation: "", reponse: "", delaiH: null, requerant: "inf@x.fr", profession: "", requis: "Dr A",
@@ -76,5 +76,50 @@ describe("nom tiré de l'e-mail", () => {
     const { nomDeEmail } = await import("./expertises");
     expect(nomDeEmail("teleexpert.alice.martin@exemple.fr")).toBe("Alice Martin");
     expect(nomDeEmail("dr.bruno-petit2@exemple.fr")).toBe("Bruno Petit2");
+  });
+});
+
+describe("patients à plusieurs dossiers", () => {
+  const CONS = "Consultation dermatologique";
+  const NON = "Consultation dermatologique non indispensable";
+  const liste = [
+    // a : deux lésions le même jour, dont une orientée.
+    e({ patientId: "a", envoi: "2026-10-01 10:00", recommandation: NON }),
+    e({ patientId: "a", envoi: "2026-10-01 10:05", recommandation: CONS }),
+    // b : revient 30 jours plus tard, rassurant puis orienté, hors journée.
+    e({ patientId: "b", envoi: "2026-10-01 11:00", recommandation: NON }),
+    e({ patientId: "b", envoi: "2026-10-31 09:00", recommandation: "Exérèse indispensable" }),
+    // c : un seul dossier.
+    e({ patientId: "c", envoi: "2026-10-02 09:00", recommandation: NON }),
+  ];
+  it("sépare lésions du même jour et retours", () => {
+    const m = dossiersMultiples(liste, (x) => !!x.date);
+    expect(m).toMatchObject({ patients: 3, multiples: 2, dossiers: 4, memeJour: 1, revenus: 1, revenusHorsJournee: 1 });
+    expect(m.ecartJours?.mediane).toBe(30);
+    expect(m.memeJourOrientes).toEqual({ n: 1, sur: 1 });
+    // Par patient : a et b orientés sur 3 ; par dossier : 2 sur 5.
+    expect(m.orientation).toEqual({ dossiers: { n: 2, sur: 5 }, patients: { n: 2, sur: 3 } });
+    expect(m.evolution).toEqual([{ cle: "Rassurant → orienté", nombre: 1 }]);
+    expect(m.tailles).toEqual([{ cle: "2 dossiers", nombre: 2 }]);
+  });
+});
+
+describe("requérants hors journée", () => {
+  const enJ = (x: Expertise) => !!x.date;
+  const liste = [
+    e({ requerant: "a@x.fr", envoi: "2026-10-01 10:00", date: "2026-10-01", numero: 1, patientId: "1" }),
+    e({ requerant: "a@x.fr", envoi: "2026-10-03 10:00", patientId: "2" }), // juste après sa journée
+    e({ requerant: "a@x.fr", envoi: "2026-11-20 10:00", patientId: "3", recommandation: "Exérèse indispensable" }),
+    e({ requerant: "a@x.fr", envoi: "2026-09-01 10:00", patientId: "4" }), // avant sa première journée
+    e({ requerant: "b@x.fr", envoi: "2026-10-05 10:00", patientId: "5" }), // seulement hors journée
+    e({ requerant: "c@x.fr", envoi: "2026-10-05 10:00", date: "2026-10-05", numero: 1, patientId: "6" }),
+  ];
+  it("profil, requérants et dossiers juste après une journée", () => {
+    const h = horsJournee(liste, new Map([["b@x.fr", { id: "r1", nom: "Bea B" }]]), enJ);
+    expect(h.requerants).toEqual({ tous: 3, horsSeulement: 1, journeeSeulement: 1, mixtes: 1, poursuivent: 1 });
+    expect(h.hors).toMatchObject({ dossiers: 4, patients: 4, orientation: { n: 1, exerese: 1, sur: 4 } });
+    expect(h.procheJournee).toBe(1);
+    expect(h.lignes[0]).toMatchObject({ email: "a@x.fr", hors: 3, enJournee: 1, premiereJournee: "2026-10-01", apresPremiereJournee: 2, procheJournee: 1 });
+    expect(h.lignes[1].compte?.nom).toBe("Bea B");
   });
 });
