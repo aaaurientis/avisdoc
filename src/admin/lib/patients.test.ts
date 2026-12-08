@@ -123,3 +123,15 @@ describe("requérants hors journée", () => {
     expect(h.lignes[1].compte?.nom).toBe("Bea B");
   });
 });
+
+describe("facteurs du patient", async () => {
+  const { facteursPatient } = await import("./patients");
+  it("âge, sexe et interrogatoire, références omises", () => {
+    const i = { atcdCancer: "Oui", atcdFamilial: "Non", phototypeClair: "Inconnue", immunodepression: "" } as const;
+    expect(facteursPatient(e({ sexe: "H", anneeNaissance: 1940, envoi: "2026-10-01 10:00", interrogatoire: i }))).toEqual([
+      "Âge : 75 ans et plus", "Sexe : homme", "Antécédent de cancer cutané : oui", "Phototype clair : inconnue", "Immunodépression : non renseigné",
+    ]);
+    expect(facteursPatient(e({ sexe: "F", anneeNaissance: 1975, interrogatoire: { atcdCancer: "Non", atcdFamilial: "Non", phototypeClair: "Non", immunodepression: "Non" } }))).toEqual([]);
+    expect(facteursPatient(e({ interrogatoire: undefined }))).toBeUndefined();
+  });
+});

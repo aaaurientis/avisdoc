@@ -3,7 +3,8 @@
 // d'après leur profil INSEE et carte par commune (étapes 3 et 4). Les avis rendus en journée sont rattachés au lieu de leur journée
 // (localisé par l'API Adresse, cache partagé avec la carte) ; un modèle retire l'effet du
 // dermatologue et de la saison ; chaque département reçoit un ratio observé / attendu lissé.
-// Les avis hors journée n'ont pas de lieu : ils ne comptent pas ici.
+// Nouveau format (déc. 2026) : le modèle corrige aussi le profil du patient (âge, sexe, interrogatoire),
+// et les départements peuvent être ceux de résidence des patients, avis hors journée compris.
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
@@ -14,7 +15,8 @@ import { estClientDirect, secteurDuClient, SECTEURS, type Secteur } from "../../
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles } from "../../lib/expertises";
 import { affichageStats } from "../../lib/masquage";
 import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
-import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type ResultatZone } from "../../lib/risque";
+import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type Modele, type ResultatZone } from "../../lib/risque";
+import { facteursPatient, REFERENCES_RISQUE } from "../../lib/patients";
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
 import { chargerFrance, contoursDepartements, toutesLesCommunes, type Departement } from "../../data/communesRepo";
 import { NB_DEPARTEMENTS, tousLesLieux } from "../../data/rppsDermatosRepo";
@@ -31,6 +33,8 @@ const INDICATEURS: { cle: Indicateur; label: string; aide: string }[] = [
 ];
 
 type Periode = "tout" | "24m" | "12m";
+type SourceAvis = "journees" | "patients";
+
 const PERIODES: { cle: Periode; label: string }[] = [
   { cle: "tout", label: "Tout" },
   { cle: "24m", label: "24 mois" },
@@ -64,9 +68,15 @@ export default function Risque() {
 
 function Contenu() {
   const { extraction } = useJournees();
-  const { index, statut } = useExpertisesStats();
+  const { index, statut, expertises } = useExpertisesStats();
   const [indicateur, setIndicateur] = useState<Indicateur>("orientation");
   const [periode, setPeriode] = useState<Periode>("tout");
+  // Nouveau format : profil du patient (âge, sexe, interrogatoire) et département de résidence.
+  const avecProfil = useMemo(() => expertises.some((e) => e.interrogatoire), [expertises]);
+  const [profil, setProfil] = useState(true);
+  const [source, setSource] = useState<SourceAvis>("journees");
+  const corriger = avecProfil && profil;
+  const parDepPatient = avecProfil && source === "patients";
 
   const { typologieDe, rapprochementDe } = useRegles();
 
@@ -188,15 +198,46 @@ function Contenu() {
           requis: e.requis || j.requis || "(inconnu)",
           mois,
           secteur: secteurDe(j.client).secteur,
+          ...(corriger ? { facteurs: facteursPatient(e) } : {}),
           positif: indicateur === "exerese" ? issue === "exerese" : issue !== "non-indispensable",
         });
         lieux.push(c);
       }
     }
     return { avis, lieux, horsZone, nonRenseignes };
-  }, [journees, coords, index, indicateur, secteurDe]);
+  }, [journees, coords, index, indicateur, secteurDe, corriger]);
 
-  const analyse = useMemo(() => (donnees.avis.length ? analyserZones(donnees.avis) : null), [donnees.avis]);
+  /** Tous les avis (en journée ou non), rangés par département de résidence du patient. */
+  const donneesPatients = useMemo(() => {
+    if (!parDepPatient) return null;
+    const borne = periode === "tout" ? "" : moisAvant(periode === "12m" ? 12 : 24);
+    const avis: AvisZone[] = [];
+    let sansDep = 0;
+    let nonRenseignes = 0;
+    for (const e of expertises) {
+      if (e.envoi.slice(0, 10) < borne) continue;
+      const issue = issueDe(e);
+      if (!issue) {
+        nonRenseignes++;
+        continue;
+      }
+      if (!e.departementPatient || !DEPARTEMENTS[e.departementPatient]) {
+        sansDep++;
+        continue;
+      }
+      avis.push({
+        zone: e.departementPatient,
+        requis: e.requis || "(inconnu)",
+        mois: Number(e.envoi.slice(5, 7)) || null,
+        ...(corriger ? { facteurs: facteursPatient(e) } : {}),
+        positif: indicateur === "exerese" ? issue === "exerese" : issue !== "non-indispensable",
+      });
+    }
+    return { avis, sansDep, nonRenseignes };
+  }, [parDepPatient, expertises, periode, indicateur, corriger]);
+
+  const avisRetenus = donneesPatients?.avis ?? donnees.avis;
+  const analyse = useMemo(() => (avisRetenus.length ? analyserZones(avisRetenus) : null), [avisRetenus]);
 
   // Étapes 3 et 4 : avis rattachés à leur commune, puis extrapolation à toutes les communes.
   const indexCommunes = useMemo(() => (communes?.length ? indexerCommunes(communes) : null), [communes]);
@@ -226,7 +267,7 @@ function Contenu() {
     return <Card className="p-5 text-sm text-muted-foreground">Les résultats dermatologiques sont masqués (Admin › Réglages › Statistiques).</Card>;
   }
 
-  const positifs = donnees.avis.filter((a) => a.positif).length;
+  const positifs = avisRetenus.filter((a) => a.positif).length;
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center gap-2">
@@ -241,6 +282,21 @@ function Contenu() {
             {p.label}
           </Bouton>
         ))}
+        {avecProfil && (
+          <>
+            <span className="mx-1 h-5 w-px bg-border" />
+            <Bouton actif={source === "journees"} onClick={() => setSource("journees")} titre="Avis rendus en journée, au lieu de la journée (carte par commune)">
+              En journée · lieu
+            </Bouton>
+            <Bouton actif={source === "patients"} onClick={() => setSource("patients")} titre="Tous les avis, hors journée compris, au département de résidence du patient">
+              Tous · département du patient
+            </Bouton>
+            <span className="mx-1 h-5 w-px bg-border" />
+            <Bouton actif={profil} onClick={() => setProfil((x) => !x)} titre="Corriger l'attendu par l'âge, le sexe et l'interrogatoire du patient (antécédents, phototype, immunodépression)">
+              {profil ? "✓ " : ""}Profil des patients corrigé
+            </Bouton>
+          </>
+        )}
         <button type="button" onClick={toutRecalculer} disabled={calcul === "en-cours" || !!chargement} className={cn(boutonCls, "ml-auto")}
           title="Calcul global : relit le secteur des clients (annuaire des entreprises), charge le profil INSEE des communes qui manquent, puis relance le modèle">
           {calcul === "en-cours" || chargement ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Recalculer
@@ -255,12 +311,24 @@ function Contenu() {
       <Card className="mb-6 p-5 text-[13px] text-muted-foreground">
         <p>
           <strong className="text-avisdoc-ink">Ratio normalisé</strong> : avis positifs observés ÷ attendus dans le département, à dermatologues et
-          saisons égaux. <strong className="text-avisdoc-ink">1,30</strong> = 30 % d'avis positifs de plus qu'attendu. Le ratio lissé ramène les
+          saisons égaux{corriger ? <>, <strong className="text-avisdoc-ink">et à profil de patients égal</strong> (âge, sexe, interrogatoire)</> : ""}.{" "}
+          <strong className="text-avisdoc-ink">1,30</strong> = 30 % d'avis positifs de plus qu'attendu. Le ratio lissé ramène les
           départements à peu d'avis vers la moyenne ; l'intervalle est à 90 %.
+          {avecProfil && !corriger && " Sans correction du profil, un département aux patients plus âgés ressort davantage : utile pour choisir où faire une journée, pas pour parler d'un effet du lieu."}
         </p>
         <p className="mt-2">
-          {nombre(donnees.avis.length)} avis en journée retenus ({nombre(positifs)} positifs, {pct(positifs, donnees.avis.length)} %) ·{" "}
-          {nombre(donnees.nonRenseignes)} sans recommandation · {nombre(donnees.horsZone)} au lieu non localisé · hors journée : non comptés.
+          {donneesPatients ? (
+            <>
+              {nombre(donneesPatients.avis.length)} avis retenus, hors journée compris ({nombre(positifs)} positifs, {pct(positifs, donneesPatients.avis.length)} %) ·{" "}
+              {nombre(donneesPatients.nonRenseignes)} sans recommandation · {nombre(donneesPatients.sansDep)} sans département du patient. La carte par commune reste
+              celle des journées.
+            </>
+          ) : (
+            <>
+              {nombre(donnees.avis.length)} avis en journée retenus ({nombre(positifs)} positifs, {pct(positifs, donnees.avis.length)} %) ·{" "}
+              {nombre(donnees.nonRenseignes)} sans recommandation · {nombre(donnees.horsZone)} au lieu non localisé · hors journée : non comptés.
+            </>
+          )}
           {analyse && (
             <>
               {" "}Avis dans un département servi par au moins deux dermatologues : <strong className={cn(analyse.chevauchement < 0.5 && "text-avisdoc-coral")}>{pct(Math.round(analyse.chevauchement * 1000), 1000)} %</strong>
@@ -281,10 +349,11 @@ function Contenu() {
             erreur={erreurCommunes}
             charger={chargerCommunes}
           />
-          <TableZones zones={analyse.zones} />
+          <TableZones zones={analyse.zones} titre={parDepPatient ? "Départements de résidence des patients" : undefined} />
+          {corriger && <TableFacteurs modele={analyse.modele} avis={avisRetenus} />}
           <ValidationExterne zones={analyse.zones} communes={communes} extrapolation={extrapolation} />
-          <TableSecteurs effets={analyse.modele.secteurs} avis={donnees.avis} />
-          <TableRequis effets={analyse.modele.requis} avis={donnees.avis} />
+          {!parDepPatient && <TableSecteurs effets={analyse.modele.secteurs} avis={donnees.avis} />}
+          <TableRequis effets={analyse.modele.requis} avis={avisRetenus} />
           <TableClients clients={[...new Set(journees.map((j) => j.client))]} secteurDe={secteurDe} le={registre?.le ?? null} erreur={calcul === "erreur"} />
         </>
       ) : (
@@ -585,11 +654,11 @@ function CarteRisque({
   );
 }
 
-function TableZones({ zones }: { zones: ResultatZone[] }) {
+function TableZones({ zones, titre }: { zones: ResultatZone[]; titre?: string }) {
   return (
     <Card className="mb-6 overflow-x-auto">
       <div className="border-b border-border px-5 py-3">
-        <SectionLabel>Départements · du plus au moins exposé</SectionLabel>
+        <SectionLabel>{titre ?? "Départements"} · du plus au moins exposé</SectionLabel>
       </div>
       <table className="w-full min-w-[820px] text-left text-[13px]">
         <thead>
@@ -778,6 +847,77 @@ function Cote({ x }: { x: number }) {
 }
 
 /** Ce que le modèle retire selon le public dépisté (×1,00 = moyenne). */
+/** Facteurs individuels : rapport des cotes de chaque facteur, toutes choses égales par ailleurs. */
+function TableFacteurs({ modele, avis }: { modele: Modele; avis: AvisZone[] }) {
+  const lignes = useMemo(() => {
+    const n = new Map<string, { n: number; p: number }>();
+    for (const a of avis) for (const f of a.facteurs ?? []) {
+      const x = n.get(f) ?? { n: 0, p: 0 };
+      x.n++;
+      if (a.positif) x.p++;
+      n.set(f, x);
+    }
+    // Niveaux « inconnue » et « non renseigné » : dans le modèle, pas dans le tableau.
+    return [...modele.facteurs.entries()]
+      .filter(([f]) => !/inconnu|non renseigné/.test(f))
+      .map(([f, { effet, ecartType }]) => ({
+        f,
+        cote: Math.exp(effet),
+        bas: Math.exp(effet - 1.645 * ecartType),
+        haut: Math.exp(effet + 1.645 * ecartType),
+        ...(n.get(f) ?? { n: 0, p: 0 }),
+      }))
+      .sort((a, b) => (a.f.startsWith("Âge") === b.f.startsWith("Âge") ? b.cote - a.cote : a.f.startsWith("Âge") ? -1 : 1));
+  }, [modele, avis]);
+  return (
+    <Card className="mb-6 overflow-x-auto">
+      <div className="border-b border-border px-5 py-3">
+        <SectionLabel>Profil des patients</SectionLabel>
+        <p className="mt-1 text-[12.5px] text-muted-foreground">
+          Effet propre de chaque facteur sur la probabilité d'un avis positif, à dermatologue, saison et autres facteurs égaux (rapport des cotes, référence :{" "}
+          {REFERENCES_RISQUE}). L'attendu de chaque département en tient compte. Un antécédent familial peut faire montrer des lésions par précaution : un
+          rapport inférieur à 1 n'y signifie pas un moindre risque.
+        </p>
+      </div>
+      <table className="w-full min-w-[560px] text-left text-[13px]">
+        <thead>
+          <tr className="text-[11.5px] text-muted-foreground">
+            <th className="px-5 py-2.5 font-semibold">Facteur</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Positifs</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Effet</th>
+            <th className="px-5 py-2.5 font-semibold">Intervalle 90 %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lignes.map((l) => {
+            const visible = resultatsVisibles(l.n);
+            const net = l.bas > 1 || l.haut < 1;
+            return (
+              <tr key={l.f} className="border-t border-border">
+                <td className="px-5 py-2 text-avisdoc-ink">{l.f}</td>
+                <td className="px-3 py-2 text-right">{nombre(l.n)}</td>
+                <td className="px-3 py-2 text-right">{visible ? `${pct(l.p, l.n)} %` : MASQUE}</td>
+                <td className={cn("px-3 py-2 text-right font-semibold", net ? "text-avisdoc-ink" : "text-muted-foreground")}>{visible ? `×${fmt(l.cote)}` : MASQUE}</td>
+                <td className="whitespace-nowrap px-5 py-2 text-muted-foreground">
+                  {visible ? (
+                    <>
+                      {fmt(l.bas)} – {fmt(l.haut)}
+                      {!net && <span className="ml-2 text-[11px]">non significatif</span>}
+                    </>
+                  ) : (
+                    MASQUE
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
 function TableSecteurs({ effets, avis }: { effets: Map<string, number>; avis: AvisZone[] }) {
   const n = new Map<string, number>();
   for (const a of avis) if (a.secteur) n.set(a.secteur, (n.get(a.secteur) ?? 0) + 1);

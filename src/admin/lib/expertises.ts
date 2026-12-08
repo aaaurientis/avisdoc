@@ -44,6 +44,8 @@ export interface Expertise {
   diagnostic?: string;
   /** Zone de chaque photo du dossier (« teteVisage », « hautDuDos »… ; « ? » : non précisée). */
   photos?: string[];
+  /** Interrogatoire (facteurs de risque) : « Oui », « Non », « Inconnue » ; vide si la question n'a pas été posée. */
+  interrogatoire?: Interrogatoire;
   /** Rattachée à une journée historique (recomposée : envoyée hors planning avant la plateforme). */
   historique?: boolean;
 }
@@ -152,6 +154,15 @@ export function texteBrut(html: string): string {
     .trim();
 }
 
+export type Reponse = "Oui" | "Non" | "Inconnue" | "";
+export interface Interrogatoire {
+  atcdCancer: Reponse;
+  atcdFamilial: Reponse;
+  phototypeClair: Reponse;
+  immunodepression: Reponse;
+}
+const reponse = (x: string): Reponse => (/^oui$/i.test(x) ? "Oui" : /^non$/i.test(x) ? "Non" : /^inconnue?$/i.test(x) ? "Inconnue" : "");
+
 /** Champs du nouveau format (patient, réponse, diagnostic, photos). */
 function nouveauxChamps(v: (champ: ChampExpertise) => string): Partial<Expertise> {
   const sexe = v("sexe").toLowerCase();
@@ -168,6 +179,12 @@ function nouveauxChamps(v: (champ: ChampExpertise) => string): Partial<Expertise
     reponseTexte: texteBrut(v("reponseTexte")),
     diagnostic: v("diagnostic"),
     photos: photos ? photos.split("|") : [],
+    interrogatoire: {
+      atcdCancer: reponse(v("atcdCancer")),
+      atcdFamilial: reponse(v("atcdFamilial")),
+      phototypeClair: reponse(v("phototypeClair")),
+      immunodepression: reponse(v("immunodepression")),
+    },
   };
 }
 
