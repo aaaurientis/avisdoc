@@ -96,7 +96,7 @@ export default function Expertises() {
         action={
           <div className="flex flex-wrap gap-2">
             {source && (
-              <button type="button" onClick={() => telechargerExtraction(source, user?.email ?? "")} className={boutonCls}>
+              <button type="button" onClick={() => void telechargerExtraction(source, user?.email ?? "").catch((e) => window.alert(`Téléchargement impossible : ${e instanceof Error ? e.message : String(e)}`))} className={boutonCls}>
                 <Download className="size-4" /> Télécharger le CSV
               </button>
             )}

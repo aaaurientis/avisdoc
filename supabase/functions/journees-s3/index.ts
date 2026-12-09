@@ -10,6 +10,8 @@
 //                         { type: "expertises" } → ceux du dossier des expertises
 //   "lire" { keys[] }   → le contenu texte de ces fichiers (50 au plus par appel) ; pour les
 //                         expertises, seulement les colonnes lues par le Hub (_shared/extraction-expertises.ts)
+//   "lien" { key }      → un lien de téléchargement signé (5 min) du fichier exact du bucket, toutes
+//                         colonnes ; le Hub note chaque téléchargement au journal d'audit
 //
 // Secrets (Supabase → Edge Functions → Secrets) :
 //   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   clé d'un utilisateur IAM en lecture seule
@@ -55,15 +57,12 @@ async function peutJournee(email: string): Promise<boolean> {
 }
 
 /** Requête S3 signée. Mauvaise région : S3 répond 301/400 avec la bonne dans un en-tête ; on rejoue une fois. */
-async function s3(chemin: string): Promise<Response> {
+const clientS3 = () =>
+  new AwsClient({ accessKeyId: env("AWS_ACCESS_KEY_ID"), secretAccessKey: env("AWS_SECRET_ACCESS_KEY"), region, service: "s3" });
+
+async function s3(chemin: string, method = "GET"): Promise<Response> {
   for (let essai = 0; essai < 2; essai++) {
-    const client = new AwsClient({
-      accessKeyId: env("AWS_ACCESS_KEY_ID"),
-      secretAccessKey: env("AWS_SECRET_ACCESS_KEY"),
-      region,
-      service: "s3",
-    });
-    const res = await client.fetch(`${base()}${chemin}`, { redirect: "manual" });
+    const res = await clientS3().fetch(`${base()}${chemin}`, { method, redirect: "manual" });
     const vraie = res.headers.get("x-amz-bucket-region");
     if (essai === 0 && !res.ok && vraie && vraie !== region) {
       await res.body?.cancel();
@@ -127,6 +126,20 @@ async function lire(key: string): Promise<string> {
   return key.startsWith(PREFIXE_EXPERTISES) || /expertise/i.test(key.split("/").pop() ?? "") ? reduireExpertises(octets) : decoderTexte(octets);
 }
 
+/** Lien GET présigné (5 min) : le fichier exact, téléchargé sous son nom. */
+async function lienSigne(key: string): Promise<string> {
+  const chemin = key.split("/").map(encodeURIComponent).join("/");
+  // HEAD d'abord : vérifie que le fichier existe et corrige la région si besoin.
+  const tete = await s3(`/${chemin}`, "HEAD");
+  if (!tete.ok) throw new Error(`S3 ${tete.status} sur ${key}`);
+  const nom = (key.split("/").pop() ?? "extraction.csv").replace(/[^\w.-]/g, "_");
+  const u = new URL(`${base()}/${chemin}`);
+  u.searchParams.set("X-Amz-Expires", "300");
+  u.searchParams.set("response-content-disposition", `attachment; filename="${nom}"`);
+  const signe = await clientS3().sign(u.toString(), { method: "GET", aws: { signQuery: true } });
+  return signe.url;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
 
@@ -166,6 +179,11 @@ Deno.serve(async (req: Request) => {
         }),
       );
       return json({ fichiers });
+    }
+
+    if (body.action === "lien") {
+      if (!cleSure(body.key)) return json({ error: "Fichier refusé : hors du dossier des extractions." }, 400);
+      return json({ url: await lienSigne(body.key) });
     }
 
     return json({ error: "Action inconnue." }, 400);
