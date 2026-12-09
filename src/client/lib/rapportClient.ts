@@ -30,14 +30,18 @@ export function contenuRapportClient(client: string, b: BilanPeriode): ContenuRa
       [nb(b.patients ?? b.avis), "patients vus"],
       [nb(b.avis), "avis dermatologiques rendus"],
       [nb(b.journees.length), b.journees.length > 1 ? "journées réalisées" : "journée réalisée"],
+      ...(b.requerantsMobilises !== undefined ? [[nb(b.requerantsMobilises), b.requerantsMobilises > 1 ? "requérants mobilisés" : "requérant mobilisé"] as [string, string]] : []),
       [b.delais ? `${pct(b.delais.sous96h, b.delais.mesures)} %` : "—", "des avis rendus en moins de 96 h"],
     ],
     besoins: besoinsPatients(b.bilanPatients),
     profil: profilPatients(b.bilanPatients),
-    journees: b.journees.flatMap((j) => [
-      { date: jourCourt(j.date), lieu: j.lieu, ...ligne(j.patients, j.avis, j.suivi), niveau: 0 as const },
-      ...(j.requerants ?? []).map((r) => ({ date: r.libelle, lieu: "", ...ligne(r.patients, 0, r.suivi), niveau: 1 as const })),
-    ]),
+    // Groupé par requérant (anonymisé), à défaut (serveur pas encore déployé) une ligne par journée.
+    journees: b.requerants
+      ? b.requerants.flatMap((r) => [
+          { date: r.libelle, lieu: `${r.journees.length} journée${r.journees.length > 1 ? "s" : ""}`, ...ligne(r.patients, 0, r.suivi), niveau: 0 as const },
+          ...r.journees.map((j) => ({ date: jourCourt(j.date), lieu: j.lieu, ...ligne(j.patients, 0, j.suivi), niveau: 1 as const })),
+        ])
+      : b.journees.map((j) => ({ date: jourCourt(j.date), lieu: j.lieu, ...ligne(j.patients, j.avis, j.suivi), niveau: 0 as const })),
     note:
       "Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Patients comptés une fois par journée ; " +
       "un patient est orienté vers un professionnel de santé quand l'avis conseille une consultation ou une exérèse. Requérants numérotés, sans leur nom. " +

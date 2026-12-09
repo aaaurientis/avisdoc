@@ -88,14 +88,13 @@ export interface Moyenne { renseignes: number; pConsultation: number; pExerese: 
 export interface BilanPeriode {
   du: string;
   au: string;
-  /** `patients`, `suivi`, `requerants` : absents avant le déploiement du serveur. */
+  /** `patients`, `suivi` : absents avant le déploiement du serveur. */
   journees: {
     date: string;
     lieu: string;
     avis: number;
     patients?: number;
     suivi?: SuiviLigne;
-    requerants?: { libelle: string; patients: number; suivi: SuiviLigne }[];
   }[];
   avis: number;
   /** Patients vus (dédupliqués sur chaque journée) ; absent avant le déploiement du serveur. */
@@ -104,6 +103,10 @@ export interface BilanPeriode {
   delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number; sous96h: number } | null;
   /** Orientation et profil des patients ; null sous le seuil, absent avant le déploiement du serveur. */
   bilanPatients?: BilanPatients | null;
+  /** Requérants distincts ; absent avant le déploiement du serveur. */
+  requerantsMobilises?: number;
+  /** Journées groupées par requérant anonymisé (« Requérant 1 »…) ; absent avant le déploiement. */
+  requerants?: { libelle: string; patients: number; suivi: SuiviLigne; journees: { date: string; lieu: string; patients: number; suivi: SuiviLigne }[] }[];
 }
 
 /** Suivi d'une ligne du bilan ; null sous le seuil de l'AIPD. */

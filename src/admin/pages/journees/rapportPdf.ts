@@ -209,10 +209,11 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
   police("HG400", 9.5, COULEURS.ardoise);
   y += paragraphe(c.sousTitre, L, y, LARGEUR, 4.4);
 
-  // ── Chiffres clés : 4 cartes ──
+  // ── Chiffres clés : une carte par chiffre (5) ──
   y += 5;
   const ecart = 3;
-  const lCarte = (LARGEUR - 3 * ecart) / 4;
+  const nCartes = Math.max(1, c.chiffres.length);
+  const lCarte = (LARGEUR - (nCartes - 1) * ecart) / nCartes;
   const hCarte = 23;
   c.chiffres.forEach(([valeur, libelle], i) => {
     const x = L + i * (lCarte + ecart);
@@ -318,7 +319,7 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       doc.rect(L, y, LARGEUR, hEntete, "F");
       police("HG700", 8.3, "#ffffff");
       const yt = y + hEntete / 2 + 1.1; // centré verticalement
-      texte("Date", L + 3, yt);
+      texte("Requérant / journée", L + 3, yt);
       texte("Lieu", colLieu, yt);
       texte("Patients vus", xPatients, yt, { align: "right" });
       texte("Suivi nécessaire", xSuivi, yt, { align: "right" });

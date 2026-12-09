@@ -8,11 +8,12 @@ const bilan = (resultats: BilanPeriode["resultats"], avis = 40): BilanPeriode =>
   journees: [
     {
       date: "2026-02-03", lieu: "Siège", avis, patients: 36, suivi: { orientes: 9, renseignes: 36 },
-      requerants: [
-        { libelle: "Requérant 1", patients: 30, suivi: { orientes: 8, renseignes: 30 } },
-        { libelle: "Requérant 2", patients: 6, suivi: null },
-      ],
     },
+  ],
+  requerantsMobilises: 2,
+  requerants: [
+    { libelle: "Requérant 1", patients: 30, suivi: { orientes: 8, renseignes: 30 }, journees: [{ date: "2026-02-03", lieu: "Siège", patients: 30, suivi: { orientes: 8, renseignes: 30 } }] },
+    { libelle: "Requérant 2", patients: 6, suivi: null, journees: [{ date: "2026-02-03", lieu: "Siège", patients: 6, suivi: null }] },
   ],
   avis,
   patients: 36,
@@ -28,10 +29,12 @@ describe("rapport client d'une période", () => {
     expect(c.profil?.sexe).toEqual([{ label: "Femmes", p: 56 }, { label: "Hommes", p: 44 }]);
     expect(c.profil?.ages.map((a) => a.label)).not.toContain("Âge inconnu");
     expect(c.journees?.map((j) => [j.date, j.patients, j.suivi, j.suiviP])).toEqual([
-      ["3 févr. 2026", "36", "9", "25 %"],
       ["Requérant 1", "30", "8", "27 %"],
+      ["3 févr. 2026", "30", "8", "27 %"],
       ["Requérant 2", "6", "—", "—"],
+      ["3 févr. 2026", "6", "—", "—"],
     ]);
+    expect(c.chiffres[3]).toEqual(["2", "requérants mobilisés"]);
     expect(c.note).not.toContain("Moyenne");
     expect(c.sousTitre).toBe("du 1 janvier 2026 au 30 juin 2026");
   });

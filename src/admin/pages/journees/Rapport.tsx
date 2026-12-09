@@ -13,7 +13,7 @@ import logo from "@/assets/avisdoc-logo.png";
 import { besoinsPatients, colonnesSuivi, fabriquerPdfRapport, profilPatients, type ContenuRapport } from "./rapportPdf";
 import { useExpertises, useJournees } from "../../data/journeesStore";
 import { cleJournee, issueDe, rapportPossible, resumer, SEUIL_RAPPORT, type Expertise } from "../../lib/expertises";
-import { blocsJournees, datesRegroupement, memeRegroupement, type JourneeDepistage } from "../../lib/journees";
+import { blocsJournees, memeRegroupement, type JourneeDepistage } from "../../lib/journees";
 import { nombrePatients } from "../../lib/patients";
 import { bilanPatients, parRequerant, suiviPatients, type AvisPatient } from "../../../../supabase/functions/_shared/bilan-patients";
 
@@ -323,7 +323,7 @@ function contenuRapport(portee: Portee, lignes: Ligne[], avis: Expertise[], date
     chiffres: chiffresCles(portee, lignes, r),
     besoins: besoinsPatients(bilan),
     profil: profilPatients(bilan),
-    journees: tableau.length > 1 || !portee.uneJournee ? tableau.map(({ date, lieu, patients, suivi, suiviP, niveau }) => ({ date, lieu, patients, suivi, suiviP, niveau })) : null,
+    journees: tableau.length ? tableau.map(({ date, lieu, patients, suivi, suiviP, niveau }) => ({ date, lieu, patients, suivi, suiviP, niveau })) : null,
     note: NOTE,
     moisEdition: capitaliser(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })),
   };
@@ -359,52 +359,65 @@ function nomDuRapport(portee: Portee): string {
 
 type Ligne = { j: JourneeDepistage; avis: Expertise[] };
 
-/** Une ligne du tableau « Les journées » : une journée (ou un regroupement), puis ses requérants. */
+/** Une ligne du tableau « Les journées » : un requérant (anonymisé), puis ses journées. */
 interface LigneTableau {
   cle: string;
-  /** Date de la journée ; pour un requérant, « Requérant 1 »… */
+  /** « Requérant 1 »… ; pour une journée, sa date. */
   date: string;
+  /** Nombre de journées du requérant ; pour une journée, son lieu. */
   lieu: string;
   patients: string;
   /** Patients orientés vers un professionnel de santé ; « — » sur 10 avis ou moins (AIPD). */
   suivi: string;
   suiviP: string;
-  /** 1 : requérant, affiché sous sa journée. */
+  /** 1 : journée, affichée sous son requérant. */
   niveau: 0 | 1;
+}
+
+/** Les journées avec leurs avis, une fois chacune (deux créneaux d'un même lieu le même jour partagent leurs avis). */
+const journeesUniques = (lignes: Ligne[]) => {
+  const vus = new Set<Expertise[]>();
+  return lignes.filter((l) => !vus.has(l.avis) && vus.add(l.avis)).sort((a, b) => a.j.date.localeCompare(b.j.date));
+};
+
+/**
+ * Le tableau groupé par requérant : « Requérant 1 », « Requérant 2 »… (jamais le nom), numérotés dans
+ * l'ordre de leur première journée, puis leurs journées. Une journée à plusieurs requérants apparaît
+ * sous chacun, avec ses seuls avis.
+ */
+function tableauJournees(lignes: Ligne[]): LigneTableau[] {
+  const numeros = new Map<string, number>();
+  const parRequerantJ = new Map<string, { libelle: string; journees: { j: JourneeDepistage; avis: AvisPatient[] }[] }>();
+  for (const l of journeesUniques(lignes)) {
+    for (const r of parRequerant(l.avis.map(versAvisPatient), numeros)) {
+      const g = parRequerantJ.get(r.libelle) ?? { libelle: r.libelle, journees: [] };
+      g.journees.push({ j: l.j, avis: r.avis });
+      parRequerantJ.set(r.libelle, g);
+    }
+  }
+  const rang = (libelle: string) => Number(libelle.replace(/\D/g, "")) || Infinity;
+  return [...parRequerantJ.values()]
+    .sort((a, b) => rang(a.libelle) - rang(b.libelle))
+    .flatMap((g) => {
+      const total = bilanPatients(g.journees.map((x) => x.avis));
+      const nAvis = g.journees.reduce((s, x) => s + x.avis.length, 0);
+      return [
+        { cle: g.libelle, date: g.libelle, lieu: `${g.journees.length} journée${g.journees.length > 1 ? "s" : ""}`, ...colonnesSuivi(total, rapportPossible(nAvis)), niveau: 0 as const },
+        ...g.journees.map((x) => ({
+          cle: `${g.libelle}#${cleJournee(x.j)}`,
+          date: jourCourt(x.j.date),
+          lieu: x.j.lieu,
+          ...colonnesSuivi(suiviPatients(x.avis), rapportPossible(x.avis.length)),
+          niveau: 1 as const,
+        })),
+      ];
+    });
 }
 
 const unique = (avis: Expertise[]) => [...new Map(avis.map((e) => [e.id, e])).values()];
 
-/**
- * Une ligne par journée (une journée regroupée : une seule ligne, ses créneaux additionnés), puis une
- * ligne par requérant quand ils sont plusieurs. Les requérants gardent leur numéro dans tout le rapport.
- */
-function tableauJournees(lignes: Ligne[]): LigneTableau[] {
-  const parJ = new Map(lignes.map((l) => [l.j, l]));
-  const numeros = new Map<string, number>();
-  return blocsJournees(lignes.map((l) => l.j)).flatMap((b) => {
-    const ls = b.journees.map((j) => parJ.get(j) as Ligne);
-    const avis = unique(ls.flatMap((l) => l.avis));
-    const groupes = groupesDe(ls);
-    const total = bilanPatients(groupes);
-    const debut = ls[0].j.date;
-    const fin = ls[ls.length - 1].j.date;
-    const lieux = [...new Set(ls.map((l) => l.j.lieu))];
-    const principale: LigneTableau = {
-      cle: b.groupe,
-      date: ls.length === 1 ? jourCourt(debut) : datesRegroupement([debut, fin]),
-      lieu: `${lieux[0]}${lieux.length > 1 ? ` (+${lieux.length - 1})` : ""}`,
-      ...colonnesSuivi(total, rapportPossible(avis.length)),
-      niveau: 0,
-    };
-    const requerants = parRequerant(avis.map(versAvisPatient), numeros);
-    if (requerants.length < 2) return [principale];
-    return [
-      principale,
-      ...requerants.map((r) => ({ cle: `${b.groupe}#${r.libelle}`, date: r.libelle, lieu: "", ...colonnesSuivi(suiviPatients(r.avis), rapportPossible(r.avis.length)), niveau: 1 as const })),
-    ];
-  });
-}
+/** Requérants mobilisés : distincts sur toute la sélection (sans nom vide). */
+const nbRequerants = (avis: Expertise[]) => new Set(avis.map((e) => e.requerant.trim().toLowerCase()).filter(Boolean)).size;
 
 /** Journées réalisées, au sens du regroupement (même client, même ville = une journée). */
 const nbRealisees = (lignes: Ligne[]) => blocsJournees(lignes.map((l) => l.j)).length;
@@ -417,10 +430,12 @@ const nbRealisees = (lignes: Ligne[]) => blocsJournees(lignes.map((l) => l.j)).l
 function chiffresCles(portee: Portee, lignes: Ligne[], r: ReturnType<typeof resumer>): [string, string][] {
   const patients = [...new Set(lignes.map((l) => l.avis))].reduce((s, l) => s + nombrePatients(l), 0);
   const journees = portee.uneJournee ? 1 : nbRealisees(lignes);
+  const requerants = nbRequerants(unique(lignes.flatMap((l) => l.avis)));
   return [
     [nb(patients), "patients vus"],
     [nb(r.total), "avis dermatologiques rendus"],
     [nb(journees), journees > 1 ? "journées réalisées" : "journée réalisée"],
+    [nb(requerants), requerants > 1 ? "requérants mobilisés" : "requérant mobilisé"],
     [r.delais.mesures > SEUIL_RAPPORT ? `${pct(r.delais.sous96h, r.delais.mesures)} %` : "—", "des avis rendus en moins de 96 h"],
   ];
 }
@@ -440,7 +455,7 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
   const besoins = besoinsPatients(bilan);
   const profil = profilPatients(bilan);
   const tableau = tableauJournees(lignes);
-  const avecTableau = tableau.length > 1 || !portee.uneJournee;
+  const avecTableau = tableau.length > 0;
   const debut = lignes[0]?.j.date ?? "";
   const fin = lignes[lignes.length - 1]?.j.date ?? "";
   const edite = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
@@ -488,7 +503,7 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
       </div>
 
       {/* Chiffres clés */}
-      <div className="rapport-bloc" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginTop: "9mm" }}>
+      <div className="rapport-bloc" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 10, marginTop: "9mm" }}>
         {chiffresCles(portee, lignes, r).map(([v, l]) => (
           <div key={l} style={{ background: C.creme, border: "1px solid #ECE6DC", borderRadius: 12, padding: "12px 12px 10px" }}>
             <div style={{ fontFamily: SERIF, fontSize: 30, fontWeight: 600, color: C.cyan, lineHeight: 1 }}>{v}</div>
@@ -554,7 +569,7 @@ function Page({ portee, lignes, avis, dateExport }: { portee: Portee; lignes: Li
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
             <thead>
               <tr style={{ background: C.marine, color: "#fff" }}>
-                <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Date</th>
+                <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Requérant / journée</th>
                 <th style={{ textAlign: "left", padding: "6px 10px", fontWeight: 700 }}>Lieu</th>
                 <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Patients vus</th>
                 <th style={{ textAlign: "right", padding: "6px 10px", fontWeight: 700 }}>Suivi nécessaire</th>
