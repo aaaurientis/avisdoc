@@ -493,14 +493,23 @@ const suiviLigne = (avis: AvisBrut[]) => {
   return { patients: s.patients, suivi: avis.length > SEUIL_AIPD ? { orientes: s.orientes, renseignes: s.renseignes } : null };
 };
 
-/** Une journée du bilan, et ses requérants (anonymisés) quand ils sont plusieurs. */
+type Suivi = { orientes: number; renseignes: number } | null;
+
+/** Une journée du bilan. */
 export interface LigneBilan {
   date: string;
   lieu: string;
   avis: number;
   patients: number;
-  suivi: { orientes: number; renseignes: number } | null;
-  requerants?: { libelle: string; patients: number; suivi: { orientes: number; renseignes: number } | null }[];
+  suivi: Suivi;
+}
+
+/** Un requérant (« Requérant 1 »…, jamais le nom) et ses journées. */
+export interface RequerantBilan {
+  libelle: string;
+  patients: number;
+  suivi: Suivi;
+  journees: { date: string; lieu: string; patients: number; suivi: Suivi }[];
 }
 
 export interface BilanPeriode {
@@ -516,6 +525,10 @@ export interface BilanPeriode {
   delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number; sous96h: number } | null;
   /** Orientation et profil des patients ; null si ≤ SEUIL_AIPD avis sur la période. */
   bilanPatients: BilanPatients | null;
+  /** Requérants distincts ayant envoyé au moins un avis. */
+  requerantsMobilises: number;
+  /** Les journées groupées par requérant anonymisé. */
+  requerants: RequerantBilan[];
 }
 
 /** Bilan agrégé des journées passées comprises entre `du` et `au` (bornes incluses, vides = sans borne). */
@@ -526,27 +539,10 @@ export function bilanPeriode(js: JourneeClient[], index: IndexAvis, du: string, 
   const r = repartir(tous);
   const delais = tous.map((a) => a.delaiH).filter((x): x is number => x !== null).sort((a, b) => a - b);
   const m = delais.length;
-  const numeros = new Map<string, number>();
   return {
     du,
     au,
-    journees: lignes.map((l) => {
-      const requerants = parRequerant(l.avis.map(versAvisPatient), numeros);
-      return {
-        date: l.j.date,
-        lieu: l.j.lieu,
-        avis: l.avis.length,
-        ...suiviLigne(l.avis),
-        ...(requerants.length > 1
-          ? {
-              requerants: requerants.map((r) => {
-                const s = suiviPatients(r.avis);
-                return { libelle: r.libelle, patients: s.patients, suivi: r.avis.length > SEUIL_AIPD ? { orientes: s.orientes, renseignes: s.renseignes } : null };
-              }),
-            }
-          : {}),
-      };
-    }),
+    journees: lignes.map((l) => ({ date: l.j.date, lieu: l.j.lieu, avis: l.avis.length, ...suiviLigne(l.avis) })),
     avis: tous.length,
     patients: lignes.reduce((s, l) => s + new Set(l.avis.map((a) => a.patient)).size, 0),
     resultats: tous.length > SEUIL_AIPD ? { renseignes: r.renseignes, nonIndispensable: r.non, consultation: r.consultation, exerese: r.exerese } : null,
@@ -560,5 +556,36 @@ export function bilanPeriode(js: JourneeClient[], index: IndexAvis, du: string, 
         }
       : null,
     bilanPatients: tous.length > SEUIL_AIPD ? bilanPatients(lignes.map((l) => l.avis.map(versAvisPatient))) : null,
+    requerantsMobilises: new Set(tous.map((a) => a.requerant.trim().toLowerCase()).filter(Boolean)).size,
+    requerants: requerantsDe(lignes),
   };
+}
+
+/** Les journées groupées par requérant, numérotés dans l'ordre de leur première journée. */
+function requerantsDe(lignes: { j: JourneeClient; avis: AvisBrut[] }[]): RequerantBilan[] {
+  const numeros = new Map<string, number>();
+  const groupes = new Map<string, { libelle: string; journees: { j: JourneeClient; avis: AvisPatient[] }[] }>();
+  for (const l of [...lignes].sort((a, b) => a.j.date.localeCompare(b.j.date))) {
+    for (const r of parRequerant(l.avis.map(versAvisPatient), numeros)) {
+      const g = groupes.get(r.libelle) ?? { libelle: r.libelle, journees: [] };
+      g.journees.push({ j: l.j, avis: r.avis });
+      groupes.set(r.libelle, g);
+    }
+  }
+  const rang = (libelle: string) => Number(libelle.replace(/\D/g, "")) || Infinity;
+  const suivi = (n: number, s: { orientes: number; renseignes: number }): Suivi =>
+    n > SEUIL_AIPD ? { orientes: s.orientes, renseignes: s.renseignes } : null;
+  return [...groupes.values()].sort((a, b) => rang(a.libelle) - rang(b.libelle)).map((g) => {
+    const total = bilanPatients(g.journees.map((x) => x.avis));
+    const nAvis = g.journees.reduce((s, x) => s + x.avis.length, 0);
+    return {
+      libelle: g.libelle,
+      patients: total.patients,
+      suivi: suivi(nAvis, total),
+      journees: g.journees.map((x) => {
+        const s = suiviPatients(x.avis);
+        return { date: x.j.date, lieu: x.j.lieu, patients: s.patients, suivi: suivi(x.avis.length, s) };
+      }),
+    };
+  });
 }
