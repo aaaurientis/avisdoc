@@ -326,3 +326,80 @@ export function reduireExpertises(source: string | Uint8Array): string {
   if (!garder || !(garder as number[]).length) return typeof source === "string" ? source : decoderTexte(source);
   return sortie.join("\n");
 }
+
+/** En-tête de la colonne calculée ajoutée au CSV téléchargé. */
+export const ENTETE_NOMBRE_PHOTOS = "Nombre de photos";
+
+/**
+ * Le fichier exact de l'extraction, plus une dernière colonne « Nombre de photos » : le nombre de
+ * cellules files.N.URL non vides du dossier. Rien d'autre ne change (octets, encodage, fins de ligne).
+ * Renvoie des morceaux (sous-tableaux du fichier, sans copie) à assembler en Blob.
+ * Sans colonne files.N.URL, le fichier est renvoyé tel quel.
+ */
+export function ajouterNombrePhotos(o: Uint8Array): Uint8Array[] {
+  const n = o.length;
+  const lire = lecteurCellules(o, encodageDe(o));
+  let i = n >= 3 && o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? 3 : 0;
+  const compte = new Map<number, number>([[0x3b, 0], [0x2c, 0], [0x09, 0], [0x7c, 0]]);
+  for (let k = i, dans = false; k < n && (dans || (o[k] !== LF && o[k] !== CR)); k++) {
+    if (o[k] === GUILLEMET) dans = !dans;
+    else if (!dans && compte.has(o[k])) compte.set(o[k], compte.get(o[k])! + 1);
+  }
+  const [sep, nb] = [...compte].sort((a, b) => b[1] - a[1])[0];
+  const SEP = nb > 0 ? sep : 0x2c;
+  const ascii = (t: string) => new TextEncoder().encode(t);
+
+  const debuts: number[] = [];
+  const fins: number[] = [];
+  let urls: number[] | null = null;
+  const morceaux: Uint8Array[] = [];
+  let debutLigne = 0;
+
+  /** Fin d'une ligne (avant son retour à la ligne, en `fin`) : ajoute la cellule calculée. */
+  const finDeLigne = (fin: number) => {
+    morceaux.push(o.subarray(debutLigne, fin));
+    let vide = true;
+    for (let k = 0; k < debuts.length && vide; k++) if (nonVide(o, debuts[k], fins[k])) vide = false;
+    if (!vide) {
+      if (!urls) {
+        const entete = debuts.map((d, k) => normaliserEntete(lire(d, fins[k])));
+        urls = entete.flatMap((c, k) => (/^files \d+ url$/.test(c) ? [k] : []));
+        const guillemets = o[debuts[0]] === GUILLEMET;
+        morceaux.push(ascii(`${String.fromCharCode(SEP)}${guillemets ? `"${ENTETE_NOMBRE_PHOTOS}"` : ENTETE_NOMBRE_PHOTOS}`));
+      } else {
+        let photos = 0;
+        for (const k of urls) if (k < debuts.length && nonVide(o, debuts[k], fins[k])) photos++;
+        morceaux.push(ascii(`${String.fromCharCode(SEP)}${photos}`));
+      }
+    }
+    debuts.length = 0;
+    fins.length = 0;
+  };
+
+  let debut = i;
+  let dans = false;
+  for (; i < n; i++) {
+    const c = o[i];
+    if (c === GUILLEMET) dans = !dans;
+    else if (dans) continue;
+    else if (c === SEP) {
+      debuts.push(debut);
+      fins.push(i);
+      debut = i + 1;
+    } else if (c === LF || c === CR) {
+      debuts.push(debut);
+      fins.push(i);
+      finDeLigne(i);
+      const finRetour = c === CR && o[i + 1] === LF ? i + 2 : i + 1;
+      morceaux.push(o.subarray(i, finRetour));
+      i = finRetour - 1;
+      debut = debutLigne = finRetour;
+    }
+  }
+  if (debutLigne < n) {
+    debuts.push(debut);
+    fins.push(n);
+    finDeLigne(n);
+  }
+  return urls && (urls as number[]).length ? morceaux : [o];
+}
