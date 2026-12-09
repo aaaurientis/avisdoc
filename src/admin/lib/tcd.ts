@@ -82,22 +82,48 @@ interface Accu {
   avecPhotos: number;
 }
 
+/** Une case : la valeur de chaque mesure (null : masquée par l'AIPD, ou sans base). */
 export interface Case {
   dossiers: number;
-  /** Valeur de la mesure ; null si la case est masquée (AIPD) ou sans base (moyenne sans photo connue). */
-  valeur: number | null;
+  valeurs: Partial<Record<Mesure, number | null>>;
   masquee: boolean;
 }
 
+/** Une ligne affichée : une feuille (tous les niveaux) ou un sous-total (préfixe). */
+export interface LigneTcd {
+  cle: string;
+  /** Valeurs des niveaux, de la racine à cette ligne. */
+  chemin: string[];
+  niveau: number;
+  sousTotal: boolean;
+}
+
 export interface Croisement {
+  lignes: LigneTcd[];
+  /** Combinaisons de colonnes (tuples), dans l'ordre d'affichage ; [[]] sans dimension en colonne. */
+  colonnes: string[][];
+  /** Case de la ligne `cle` (préfixe ou feuille) et de la colonne `cleColonne(c)` ; « * » : total. */
+  cases: Map<string, Case>;
+  /** Le masquage AIPD s'applique (un résultat dermatologique est croisé ou filtré). */
+  masquage: boolean;
+  dossiers: number;
+}
+
+export interface Config {
   lignes: string[];
   colonnes: string[];
-  /** Clé `ligne\u0000colonne`. */
-  cases: Map<string, Case>;
-  totalLigne: Map<string, Case>;
-  totalColonne: Map<string, Case>;
-  total: Case;
+  mesures: Mesure[];
+  /** Valeurs retenues par dimension (absente ou vide : toutes). */
+  filtres: Record<string, string[]>;
+  /** Ordre des lignes : naturel (dates, tranches…) ou par la première mesure, décroissante. */
+  tri: "naturel" | "valeur";
+  sousTotaux: boolean;
 }
+
+const SEP = "\u0001";
+export const cleChemin = (chemin: string[]) => chemin.join(SEP);
+export const cleCase = (ligne: string, colonne: string) => `${ligne}\u0000${colonne}`;
+export const TOTAL = "*";
 
 const vide = (): Accu => ({ dossiers: 0, patients: new Set(), photos: 0, avecPhotos: 0 });
 const ajouter = (a: Accu, e: Expertise) => {
@@ -110,82 +136,163 @@ const ajouter = (a: Accu, e: Expertise) => {
   }
 };
 
-function mesurer(a: Accu, mesure: Mesure, masquer: boolean): Case {
-  const masquee = masquer && a.dossiers > 0 && a.dossiers <= SEUIL_AIPD;
-  const brut =
-    mesure === "dossiers" ? a.dossiers
-    : mesure === "patients" ? a.patients.size
-    : mesure === "photos" ? (a.avecPhotos ? a.photos : null)
-    : a.avecPhotos ? a.photos / a.avecPhotos : null;
-  return { dossiers: a.dossiers, valeur: masquee ? null : brut, masquee };
+function valeur(a: Accu, m: Mesure): number | null {
+  if (m === "dossiers") return a.dossiers;
+  if (m === "patients") return a.patients.size;
+  if (!a.avecPhotos) return null;
+  return m === "photos" ? a.photos : a.photos / a.avecPhotos;
 }
 
-function ordonner(d: Dimension, effectifs: Map<string, number>): string[] {
+function mesurer(a: Accu, mesures: Mesure[], masquer: boolean): Case {
+  const masquee = masquer && a.dossiers > 0 && a.dossiers <= SEUIL_AIPD;
+  return { dossiers: a.dossiers, masquee, valeurs: Object.fromEntries(mesures.map((m) => [m, masquee ? null : valeur(a, m)])) };
+}
+
+/** Rang des modalités d'une dimension : ordre fixe, chronologique, ou effectif décroissant. */
+function rangs(d: Dimension, effectifs: Map<string, number>): Map<string, number> {
   const cles = [...effectifs.keys()];
+  const dernier = (k: string) => (k === NR || k === "Hors journée" ? 1 : 0);
   if (d.ordre) {
     const o = d.ordre as readonly string[];
-    const rang = (k: string) => (o.includes(k) ? o.indexOf(k) : o.length);
-    return cles.sort((a, b) => rang(a) - rang(b) || a.localeCompare(b));
-  }
-  const dernier = (k: string) => (k === NR || k === "Hors journée" ? 1 : 0);
-  if (d.chronologique) return cles.sort((a, b) => dernier(a) - dernier(b) || a.localeCompare(b));
-  return cles.sort((a, b) => dernier(a) - dernier(b) || effectifs.get(b)! - effectifs.get(a)! || a.localeCompare(b, "fr"));
+    const r = (k: string) => (o.includes(k) ? o.indexOf(k) : o.length);
+    cles.sort((a, b) => r(a) - r(b) || a.localeCompare(b));
+  } else if (d.chronologique) cles.sort((a, b) => dernier(a) - dernier(b) || a.localeCompare(b));
+  else cles.sort((a, b) => dernier(a) - dernier(b) || effectifs.get(b)! - effectifs.get(a)! || a.localeCompare(b, "fr"));
+  return new Map(cles.map((k, i) => [k, i]));
 }
 
-/** Le tableau croisé : `lignes` × `colonnes` (null : une seule colonne, le total). */
-export function croiser(liste: Expertise[], lignes: Dimension, colonnes: Dimension | null, mesure: Mesure, ctx: Contexte): Croisement {
-  const masquer = !!(lignes.resultat || colonnes?.resultat);
-  const cases = new Map<string, Accu>();
-  const parLigne = new Map<string, Accu>();
-  const parColonne = new Map<string, Accu>();
-  const total = vide();
-  const effL = new Map<string, number>();
-  const effC = new Map<string, number>();
+/** Les modalités d'une dimension sur la liste, dans leur ordre naturel (pour les filtres). */
+export function modalites(liste: Expertise[], d: Dimension, ctx: Contexte): { valeur: string; dossiers: number }[] {
+  const eff = new Map<string, number>();
   for (const e of liste) {
-    const l = lignes.valeur(e, ctx);
-    const c = colonnes ? colonnes.valeur(e, ctx) : "Total";
-    const k = `${l}\u0000${c}`;
-    if (!cases.has(k)) cases.set(k, vide());
-    if (!parLigne.has(l)) parLigne.set(l, vide());
-    if (!parColonne.has(c)) parColonne.set(c, vide());
-    ajouter(cases.get(k)!, e);
-    ajouter(parLigne.get(l)!, e);
-    ajouter(parColonne.get(c)!, e);
-    ajouter(total, e);
-    effL.set(l, (effL.get(l) ?? 0) + 1);
-    effC.set(c, (effC.get(c) ?? 0) + 1);
+    const v = d.valeur(e, ctx);
+    eff.set(v, (eff.get(v) ?? 0) + 1);
   }
-  const m = (a: Accu) => mesurer(a, mesure, masquer);
+  const r = rangs(d, eff);
+  return [...eff].sort((a, b) => r.get(a[0])! - r.get(b[0])!).map(([valeur, dossiers]) => ({ valeur, dossiers }));
+}
+
+const parCle = (cles: string[]) => cles.map((k) => DIMENSIONS.find((d) => d.cle === k)).filter((d): d is Dimension => !!d);
+
+/** Le tableau croisé : plusieurs dimensions en lignes (imbriquées) et en colonnes, plusieurs mesures, filtres. */
+export function croiser(liste: Expertise[], config: Config, ctx: Contexte): Croisement {
+  const dl = parCle(config.lignes);
+  const dc = parCle(config.colonnes);
+  const filtres = Object.entries(config.filtres)
+    .filter(([, v]) => v.length)
+    .map(([k, v]) => ({ d: DIMENSIONS.find((x) => x.cle === k), garder: new Set(v) }))
+    .filter((f): f is { d: Dimension; garder: Set<string> } => !!f.d);
+  const masquer = [...dl, ...dc, ...filtres.map((f) => f.d)].some((d) => d.resultat);
+  const retenus = liste.filter((e) => filtres.every((f) => f.garder.has(f.d.valeur(e, ctx))));
+
+  const accus = new Map<string, Accu>();
+  const acc = (k: string) => {
+    let a = accus.get(k);
+    if (!a) accus.set(k, (a = vide()));
+    return a;
+  };
+  const effL = dl.map(() => new Map<string, number>());
+  const effC = dc.map(() => new Map<string, number>());
+  const feuilles = new Map<string, string[]>();
+  const cols = new Map<string, string[]>();
+  for (const e of retenus) {
+    const r = dl.map((d, i) => {
+      const v = d.valeur(e, ctx);
+      effL[i].set(v, (effL[i].get(v) ?? 0) + 1);
+      return v;
+    });
+    const c = dc.map((d, i) => {
+      const v = d.valeur(e, ctx);
+      effC[i].set(v, (effC[i].get(v) ?? 0) + 1);
+      return v;
+    });
+    const kc = cleChemin(c);
+    cols.set(kc, c);
+    feuilles.set(cleChemin(r), r);
+    for (let p = 0; p <= r.length; p++) {
+      const kl = p === 0 ? TOTAL : cleChemin(r.slice(0, p));
+      ajouter(acc(cleCase(kl, TOTAL)), e);
+      if (dc.length) ajouter(acc(cleCase(kl, kc)), e);
+    }
+  }
+  const rl = dl.map((d, i) => rangs(d, effL[i]));
+  const rc = dc.map((d, i) => rangs(d, effC[i]));
+  const premiere = config.mesures[0] ?? "dossiers";
+  const val = (kl: string) => {
+    const a = accus.get(cleCase(kl, TOTAL));
+    return a ? (valeur(a, premiere) ?? -1) : -1;
+  };
+  const comparer = (a: string[], b: string[]) => {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      if (a[i] === b[i]) continue;
+      if (config.tri === "valeur") {
+        const d = val(cleChemin(a.slice(0, i + 1))) - val(cleChemin(b.slice(0, i + 1)));
+        if (d) return -d;
+      }
+      return rl[i].get(a[i])! - rl[i].get(b[i])!;
+    }
+    return a.length - b.length;
+  };
+  // Lignes : chaque préfixe (sous-total, avant ses enfants) puis les feuilles.
+  const chemins = new Map<string, string[]>();
+  for (const r of feuilles.values()) {
+    for (let p = 1; p <= r.length; p++) {
+      if (p < r.length && !config.sousTotaux) continue;
+      chemins.set(cleChemin(r.slice(0, p)), r.slice(0, p));
+    }
+  }
+  const lignes: LigneTcd[] = [...chemins.values()]
+    .sort(comparer)
+    .map((chemin) => ({ cle: cleChemin(chemin), chemin, niveau: chemin.length - 1, sousTotal: chemin.length < dl.length }));
+  const colonnes = dc.length
+    ? [...cols.values()].sort((a, b) => {
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return rc[i].get(a[i])! - rc[i].get(b[i])!;
+        return 0;
+      })
+    : [[]];
+  const mesures = config.mesures.length ? config.mesures : (["dossiers"] as Mesure[]);
   return {
-    lignes: ordonner(lignes, effL),
-    colonnes: colonnes ? ordonner(colonnes, effC) : ["Total"],
-    cases: new Map([...cases].map(([k, a]) => [k, m(a)])),
-    totalLigne: new Map([...parLigne].map(([k, a]) => [k, m(a)])),
-    totalColonne: new Map([...parColonne].map(([k, a]) => [k, m(a)])),
-    total: m(total),
+    lignes,
+    colonnes,
+    cases: new Map([...accus].map(([k, a]) => [k, mesurer(a, mesures, masquer)])),
+    masquage: masquer,
+    dossiers: retenus.length,
   };
 }
 
-/** Une case affichée : « — » si masquée, rien si vide. */
+/** Une valeur affichée : « — » si masquée, « n.d. » sans base, rien si la case est vide. */
 export function texteCase(c: Case | undefined, mesure: Mesure): string {
   if (!c || !c.dossiers) return "";
   if (c.masquee) return "—";
-  if (c.valeur === null) return "n.d.";
-  return mesure === "photosParDossier" ? c.valeur.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : c.valeur.toLocaleString("fr-FR");
+  const v = c.valeurs[mesure];
+  if (v === null || v === undefined) return "n.d.";
+  return mesure === "photosParDossier" ? v.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : v.toLocaleString("fr-FR");
 }
 
-/** Le tableau en CSV (séparateur « ; », pour Excel en français). */
-export function versCsv(x: Croisement, mesure: Mesure, titreLignes: string, nomLigne: (k: string) => string = (k) => k): string {
+/** Le tableau à plat en CSV (séparateur « ; », pour Excel en français). */
+export function versCsv(x: Croisement, config: Config, libelle: (cle: string, v: string) => string = (_, v) => v): string {
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const multi = x.colonnes.length > 1 || x.colonnes[0] !== "Total";
-  const entete = [titreLignes, ...x.colonnes, ...(multi ? ["Total"] : [])];
-  const lignes = x.lignes.map((l) => [
-    nomLigne(l),
-    ...x.colonnes.map((c) => texteCase(x.cases.get(`${l}\u0000${c}`), mesure)),
-    ...(multi ? [texteCase(x.totalLigne.get(l), mesure)] : []),
-  ]);
-  const total = ["Total", ...x.colonnes.map((c) => texteCase(x.totalColonne.get(c), mesure)), ...(multi ? [texteCase(x.total, mesure)] : [])];
-  return [entete, ...lignes, total].map((r) => r.map(q).join(";")).join("\r\n");
+  const dl = parCle(config.lignes);
+  const mesures = config.mesures.length ? config.mesures : (["dossiers"] as Mesure[]);
+  const lbl = (m: Mesure) => MESURES.find((x) => x.cle === m)!.label;
+  const avecColonnes = config.colonnes.length > 0;
+  const colonnes = [...(avecColonnes ? x.colonnes : []), null];
+  const entete = [
+    ...dl.map((d) => d.label),
+    ...colonnes.flatMap((c) =>
+      mesures.map((m) => {
+        const nom = c === null ? "Total" : c.map((v, i) => libelle(config.colonnes[i], v)).join(" · ");
+        return mesures.length > 1 || avecColonnes ? `${nom} — ${lbl(m)}` : lbl(m);
+      }),
+    ),
+  ];
+  const ligne = (kl: string, tete: string[]) => [
+    ...tete,
+    ...colonnes.flatMap((c) => mesures.map((m) => texteCase(x.cases.get(cleCase(kl, c === null ? TOTAL : cleChemin(c))), m))),
+  ];
+  const corps = x.lignes.map((l) => ligne(l.cle, dl.map((_, i) => (i < l.chemin.length ? libelle(config.lignes[i], l.chemin[i]) : i === l.chemin.length ? "Sous-total" : ""))));
+  const total = ligne(TOTAL, dl.map((_, i) => (i === 0 ? "Total" : "")));
+  return [entete, ...corps, total].map((r) => r.map(q).join(";")).join("\r\n");
 }
 
 export const NON_RENSEIGNE = NR;
