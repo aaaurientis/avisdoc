@@ -36,6 +36,13 @@ describe("tableau croisé des expertises", () => {
     // Sans sous-totaux : les feuilles seules.
     expect(croiser(l, cfg({ lignes: ["mois", "sexe"], sousTotaux: false }), ctx).lignes.every((r) => !r.sousTotal)).toBe(true);
   });
+  it("compte les valeurs renseignées et les valeurs uniques d'un identifiant", () => {
+    const x = croiser(l, cfg({ lignes: ["mois"], mesures: ["nb:patient", "uniques:patient", "uniques:dossier"] }), ctx);
+    expect(val(x, ["2026-12"], TOTAL, "nb:patient")).toBe("2");
+    expect(val(x, ["2026-12"], TOTAL, "uniques:patient")).toBe("1");
+    expect(val(x, ["2026-11"], TOTAL, "nb:patient")).toBe("0");
+    expect(val(x, TOTAL, TOTAL, "uniques:dossier")).toBe("4");
+  });
   it("filtre sur plusieurs valeurs à la fois", () => {
     const x = croiser(l, cfg({ lignes: ["mois"], filtres: { sexe: ["Homme"], mois: [] } }), ctx);
     expect(x.dossiers).toBe(2);

@@ -10,7 +10,7 @@
 // La configuration est retenue dans ce navigateur.
 // Règle de l'AIPD : dès qu'un résultat dermatologique est croisé ou filtré, une case de 10 dossiers ou moins est masquée.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   closestCenter,
   DndContext,
@@ -46,7 +46,9 @@ import {
   cleChemin,
   croiser,
   DIMENSIONS,
+  IDENTIFIANTS,
   MESURES,
+  MESURES_BASE,
   modalites,
   texteCase,
   TOTAL,
@@ -128,6 +130,7 @@ export default function Tcd() {
   const [chaleur, setChaleur] = useState(initiaux.chaleur);
   const [filtreOuvert, setFiltreOuvert] = useState<string | null>(null);
   const [enCours, setEnCours] = useState<string | null>(null);
+  const [rechercheChamp, setRechercheChamp] = useState("");
 
   // Résultats masqués dans les réglages : leurs champs sortent du tableau.
   const cfg: Config = useMemo(
@@ -141,6 +144,37 @@ export default function Tcd() {
   );
   const filtres = filtresActifs.filter((k) => permis.has(k));
   const disponibles = DIMENSIONS.filter((d) => permis.has(d.cle) && !cfg.lignes.includes(d.cle) && !cfg.colonnes.includes(d.cle)).map((d) => d.cle);
+  const termes = sansAccents(rechercheChamp).split(/\s+/).filter(Boolean);
+  const champsVisibles = disponibles.filter((k) => {
+    const label = sansAccents(DIMENSIONS.find((d) => d.cle === k)?.label ?? k);
+    return termes.every((t) => label.includes(t));
+  });
+
+  /** Bascule d'une mesure dans « Valeurs » (au moins une reste choisie ; ordre de MESURES conservé). */
+  const pastilleMesure = (cle: Mesure, label: string, titre?: string) => {
+    const actif = config.mesures.includes(cle);
+    return (
+      <button
+        key={cle}
+        type="button"
+        title={titre}
+        aria-pressed={actif}
+        onClick={() =>
+          setConfig((c) => {
+            const choisies = actif ? c.mesures.filter((k) => k !== cle) : [...c.mesures, cle];
+            return choisies.length ? { ...c, mesures: MESURES.map((y) => y.cle).filter((k) => choisies.includes(k)) } : c;
+          })
+        }
+        className={cn(
+          "whitespace-nowrap rounded-full border px-2.5 py-1 text-[12.5px] transition-colors",
+          actif ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-avisdoc-ink hover:border-avisdoc-ink/40",
+        )}
+      >
+        {actif ? "✓ " : ""}
+        {label}
+      </button>
+    );
+  };
 
   useEffect(() => {
     try {
@@ -291,8 +325,28 @@ export default function Tcd() {
 
       <DndContext sensors={capteurs} collisionDetection={closestCenter} onDragStart={debutGlisser} onDragEnd={finGlisser} onDragCancel={() => setEnCours(null)}>
         <div className="space-y-3">
-          <ZoneDepot zone="champs" titre="Champs disponibles" aide="Tous les champs sont placés." ids={disponibles} large>
-            {disponibles.map((k) => puce(k, "champs"))}
+          <ZoneDepot
+            zone="champs"
+            titre="Champs disponibles"
+            aide={disponibles.length ? "Aucun champ ne correspond à la recherche." : "Tous les champs sont placés."}
+            ids={champsVisibles}
+            large
+            entete={
+              <label className="flex w-full max-w-64 items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-[12.5px] focus-within:border-avisdoc-teal">
+                <Search className="size-3.5 shrink-0 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={rechercheChamp}
+                  onChange={(e) => setRechercheChamp(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setRechercheChamp("")}
+                  placeholder="Rechercher un champ"
+                  aria-label="Rechercher un champ"
+                  className="w-full bg-transparent outline-none placeholder:text-muted-foreground/80"
+                />
+              </label>
+            }
+          >
+            {champsVisibles.map((k) => puce(k, "champs"))}
           </ZoneDepot>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <ZoneDepot zone="filtres" titre="Filtres" aide="Déposez un champ pour filtrer ses valeurs" ids={filtres.map((k) => PREFIXE_FILTRE + k)}>
@@ -306,30 +360,16 @@ export default function Tcd() {
             </ZoneDepot>
             <div className="rounded-xl border-2 border-dashed border-border bg-card/60 p-2.5">
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Valeurs</div>
-              <div className="flex flex-wrap gap-1.5">
-                {MESURES.map((m) => {
-                  const actif = config.mesures.includes(m.cle);
-                  return (
-                    <button
-                      key={m.cle}
-                      type="button"
-                      aria-pressed={actif}
-                      onClick={() =>
-                        setConfig((c) => {
-                          const choisies = actif ? c.mesures.filter((k) => k !== m.cle) : [...c.mesures, m.cle];
-                          return choisies.length ? { ...c, mesures: MESURES.map((y) => y.cle).filter((k) => choisies.includes(k)) } : c;
-                        })
-                      }
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-[12.5px] transition-colors",
-                        actif ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-avisdoc-ink hover:border-avisdoc-ink/40",
-                      )}
-                    >
-                      {actif ? "✓ " : ""}
-                      {m.label}
-                    </button>
-                  );
-                })}
+              <div className="flex flex-wrap gap-1.5">{MESURES_BASE.map((m) => pastilleMesure(m.cle, m.label))}</div>
+              <div className="mt-2.5 mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Comptes sur les identifiants</div>
+              <div className="grid grid-cols-[auto_auto_auto] items-center justify-start gap-x-1.5 gap-y-1">
+                {IDENTIFIANTS.map((i) => (
+                  <Fragment key={i.cle}>
+                    <span className="pr-1 text-[12.5px] text-avisdoc-ink">{i.label}</span>
+                    {pastilleMesure(`nb:${i.cle}`, "Nb valeurs", `${i.label} — nombre de valeurs renseignées`)}
+                    {pastilleMesure(`uniques:${i.cle}`, "Uniques", `${i.label} — nombre de valeurs distinctes`)}
+                  </Fragment>
+                ))}
               </div>
             </div>
           </div>
@@ -391,7 +431,28 @@ export default function Tcd() {
 }
 
 /** Une zone de dépôt : champs triables (glisser pour réordonner ou changer de zone). */
-function ZoneDepot({ zone, titre, aide, ids, large, children }: { zone: Zone; titre: string; aide: string; ids: string[]; large?: boolean; children: ReactNode }) {
+/** Minuscules sans accents, pour une recherche tolérante (« departement » trouve « Département »). */
+function sansAccents(t: string): string {
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+function ZoneDepot({
+  zone,
+  titre,
+  aide,
+  ids,
+  large,
+  entete,
+  children,
+}: {
+  zone: Zone;
+  titre: string;
+  aide: string;
+  ids: string[];
+  large?: boolean;
+  entete?: ReactNode;
+  children: ReactNode;
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: idZone(zone) });
   return (
     <div
@@ -402,7 +463,10 @@ function ZoneDepot({ zone, titre, aide, ids, large, children }: { zone: Zone; ti
         isOver ? "border-avisdoc-teal bg-avisdoc-teal/5" : "border-border",
       )}
     >
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{titre}</div>
+      <div className="mb-1.5 flex items-center justify-between gap-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{titre}</div>
+        {entete}
+      </div>
       <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
         <div className="flex min-h-[30px] flex-wrap gap-1.5">
           {children}

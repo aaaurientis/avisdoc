@@ -66,12 +66,29 @@ export const DIMENSIONS: Dimension[] = [
   { cle: "diagnostic", label: "Diagnostic préliminaire", resultat: true, valeur: (e) => libelleDiagnostic(e.diagnostic), ordre: DIAGNOSTICS },
 ];
 
-export type Mesure = "dossiers" | "patients" | "photos" | "photosParDossier";
-export const MESURES: { cle: Mesure; label: string }[] = [
+/** Identifiants sur lesquels compter les valeurs (renseignées) et les valeurs uniques. Une valeur vide ne compte pas. */
+export const IDENTIFIANTS = [
+  { cle: "dossier", label: "ID dossier", valeur: (e: Expertise) => e.id },
+  { cle: "patient", label: "ID patient", valeur: (e: Expertise) => e.patientId ?? "" },
+  { cle: "requerant", label: "Requérant", valeur: (e: Expertise) => e.requerant },
+  { cle: "requis", label: "Requis", valeur: (e: Expertise) => e.requisEmail || e.requis },
+  { cle: "journee", label: "Journée", valeur: (e: Expertise) => (e.date ? `${e.date}|${e.lieu}` : "") },
+] as const;
+export type CleIdentifiant = (typeof IDENTIFIANTS)[number]["cle"];
+
+export type Mesure = "dossiers" | "patients" | "photos" | "photosParDossier" | `nb:${CleIdentifiant}` | `uniques:${CleIdentifiant}`;
+export const MESURES_BASE: { cle: Mesure; label: string }[] = [
   { cle: "dossiers", label: "Nombre de dossiers" },
   { cle: "patients", label: "Nombre de patients" },
   { cle: "photos", label: "Nombre de photos" },
   { cle: "photosParDossier", label: "Photos par dossier (moyenne)" },
+];
+export const MESURES: { cle: Mesure; label: string }[] = [
+  ...MESURES_BASE,
+  ...IDENTIFIANTS.flatMap((i) => [
+    { cle: `nb:${i.cle}` as Mesure, label: `${i.label} — nombre de valeurs` },
+    { cle: `uniques:${i.cle}` as Mesure, label: `${i.label} — valeurs uniques` },
+  ]),
 ];
 
 interface Accu {
@@ -80,6 +97,17 @@ interface Accu {
   photos: number;
   /** Dossiers dont le nombre de photos est connu (nouveau format) : base de la moyenne. */
   avecPhotos: number;
+  /** Par identifiant demandé : nombre de valeurs renseignées. */
+  nb: Map<string, number>;
+  /** Par identifiant demandé (en valeurs uniques) : l'ensemble des valeurs vues. */
+  uniques: Map<string, Set<string>>;
+}
+
+/** Identifiants à suivre pour les mesures demandées. */
+function suivis(mesures: Mesure[]) {
+  const nb = IDENTIFIANTS.filter((i) => mesures.includes(`nb:${i.cle}`));
+  const uniques = IDENTIFIANTS.filter((i) => mesures.includes(`uniques:${i.cle}`));
+  return { nb, uniques };
 }
 
 /** Une case : la valeur de chaque mesure (null : masquée par l'AIPD, ou sans base). */
@@ -125,9 +153,17 @@ export const cleChemin = (chemin: string[]) => chemin.join(SEP);
 export const cleCase = (ligne: string, colonne: string) => `${ligne}\u0000${colonne}`;
 export const TOTAL = "*";
 
-const vide = (): Accu => ({ dossiers: 0, patients: new Set(), photos: 0, avecPhotos: 0 });
-const ajouter = (a: Accu, e: Expertise) => {
+const vide = (): Accu => ({ dossiers: 0, patients: new Set(), photos: 0, avecPhotos: 0, nb: new Map(), uniques: new Map() });
+const ajouter = (a: Accu, e: Expertise, s: ReturnType<typeof suivis> = { nb: [], uniques: [] }) => {
   a.dossiers++;
+  for (const i of s.nb) if (i.valeur(e)) a.nb.set(i.cle, (a.nb.get(i.cle) ?? 0) + 1);
+  for (const i of s.uniques) {
+    const v = i.valeur(e);
+    if (!v) continue;
+    let ens = a.uniques.get(i.cle);
+    if (!ens) a.uniques.set(i.cle, (ens = new Set()));
+    ens.add(v);
+  }
   a.patients.add(e.patientId || `dossier:${e.id}`);
   const n = nombrePhotos(e);
   if (n !== null) {
@@ -139,6 +175,8 @@ const ajouter = (a: Accu, e: Expertise) => {
 function valeur(a: Accu, m: Mesure): number | null {
   if (m === "dossiers") return a.dossiers;
   if (m === "patients") return a.patients.size;
+  if (m.startsWith("nb:")) return a.nb.get(m.slice(3)) ?? 0;
+  if (m.startsWith("uniques:")) return a.uniques.get(m.slice(8))?.size ?? 0;
   if (!a.avecPhotos) return null;
   return m === "photos" ? a.photos : a.photos / a.avecPhotos;
 }
@@ -185,6 +223,8 @@ export function croiser(liste: Expertise[], config: Config, ctx: Contexte): Croi
   const masquer = [...dl, ...dc, ...filtres.map((f) => f.d)].some((d) => d.resultat);
   const retenus = liste.filter((e) => filtres.every((f) => f.garder.has(f.d.valeur(e, ctx))));
 
+  const mesures = config.mesures.length ? config.mesures : (["dossiers"] as Mesure[]);
+  const s = suivis(mesures);
   const accus = new Map<string, Accu>();
   const acc = (k: string) => {
     let a = accus.get(k);
@@ -211,8 +251,8 @@ export function croiser(liste: Expertise[], config: Config, ctx: Contexte): Croi
     feuilles.set(cleChemin(r), r);
     for (let p = 0; p <= r.length; p++) {
       const kl = p === 0 ? TOTAL : cleChemin(r.slice(0, p));
-      ajouter(acc(cleCase(kl, TOTAL)), e);
-      if (dc.length) ajouter(acc(cleCase(kl, kc)), e);
+      ajouter(acc(cleCase(kl, TOTAL)), e, s);
+      if (dc.length) ajouter(acc(cleCase(kl, kc)), e, s);
     }
   }
   const rl = dl.map((d, i) => rangs(d, effL[i]));
@@ -250,7 +290,6 @@ export function croiser(liste: Expertise[], config: Config, ctx: Contexte): Croi
         return 0;
       })
     : [[]];
-  const mesures = config.mesures.length ? config.mesures : (["dossiers"] as Mesure[]);
   return {
     lignes,
     colonnes,
