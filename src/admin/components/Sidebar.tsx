@@ -50,6 +50,7 @@ import {
   ClipboardList,
   MapPinned,
   Flame,
+  Table2,
   HeartPulse,
   UserSearch,
 } from "lucide-react";
@@ -160,6 +161,7 @@ const MENU: Entree[] = [
     { to: "/journees/carte", label: "Carte", icon: MapPinned },
     { to: "/journees/expertises", label: "Expertises", icon: ClipboardList },
     { to: "/journees/risque", label: "Zones à risque", icon: Flame },
+    { to: "/journees/tcd", label: "Tableau croisé", icon: Table2 },
   ] },
   { module: "clients", label: "Clients", icon: Briefcase, enfants: [
     { to: "/espace-clients", label: "Espaces clients", icon: Globe },

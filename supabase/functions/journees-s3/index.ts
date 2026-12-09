@@ -12,6 +12,7 @@
 //                         expertises, seulement les colonnes lues par le Hub (_shared/extraction-expertises.ts)
 //   "lien" { key }      → un lien de téléchargement signé (5 min) du fichier exact du bucket, toutes
 //                         colonnes ; le Hub note chaque téléchargement au journal d'audit
+//   "csv" { key }       → expertises : le fichier exact plus une colonne calculée « Nombre de photos »
 //
 // Secrets (Supabase → Edge Functions → Secrets) :
 //   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   clé d'un utilisateur IAM en lecture seule
@@ -22,7 +23,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
-import { decoderTexte, reduireExpertises } from "../_shared/extraction-expertises.ts";
+import { ajouterNombrePhotos, decoderTexte, reduireExpertises } from "../_shared/extraction-expertises.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -184,6 +185,15 @@ Deno.serve(async (req: Request) => {
     if (body.action === "lien") {
       if (!cleSure(body.key)) return json({ error: "Fichier refusé : hors du dossier des extractions." }, 400);
       return json({ url: await lienSigne(body.key) });
+    }
+
+    if (body.action === "csv") {
+      if (!cleSure(body.key)) return json({ error: "Fichier refusé : hors du dossier des extractions." }, 400);
+      const chemin = body.key.split("/").map(encodeURIComponent).join("/");
+      const res = await s3(`/${chemin}`);
+      if (!res.ok) return json({ error: `S3 ${res.status} sur ${body.key}` }, 502);
+      const morceaux = ajouterNombrePhotos(new Uint8Array(await res.arrayBuffer()));
+      return new Response(new Blob(morceaux), { headers: { ...cors, "Content-Type": "application/octet-stream" } });
     }
 
     return json({ error: "Action inconnue." }, 400);

@@ -87,7 +87,8 @@ export async function lireExtractionS3(f: FichierS3, bucket: string, prefixe: st
 
 /**
  * Télécharge l'extraction affichée, telle qu'elle est dans le bucket (toutes les colonnes : pour les
- * expertises, les données médicales comprises), par un lien signé valable 5 minutes.
+ * expertises, les données médicales comprises), par un lien signé valable 5 minutes. Expertises : le
+ * serveur ajoute une dernière colonne calculée « Nombre de photos ».
  * Démo : le texte affiché, en UTF-8 avec la marque d'ordre des octets (accents lus par Excel).
  * Chaque téléchargement est noté au journal d'audit.
  */
@@ -95,7 +96,14 @@ export async function telechargerExtraction(source: Source, par: string): Promis
   const lien = document.createElement("a");
   let url: string;
   let local = false;
-  if (source.key && ADMIN_BACKEND === "supabase") {
+  const expertises = !!source.key && /expertise/i.test(source.key);
+  if (source.key && ADMIN_BACKEND === "supabase" && expertises) {
+    // Expertises : le fichier exact plus la colonne calculée « Nombre de photos », fabriqué par le serveur.
+    const blob = await appeler<Blob>({ action: "csv", key: source.key });
+    url = URL.createObjectURL(blob);
+    lien.download = /\.csv$/i.test(source.nom) ? source.nom : `${source.nom}.csv`;
+    local = true;
+  } else if (source.key && ADMIN_BACKEND === "supabase") {
     url = (await appeler<{ url: string }>({ action: "lien", key: source.key })).url;
   } else {
     url = URL.createObjectURL(new Blob([String.fromCharCode(0xfeff) + source.texte], { type: "text/csv;charset=utf-8" }));
@@ -114,7 +122,7 @@ export async function telechargerExtraction(source: Source, par: string): Promis
     entity: "journees_s3",
     entityId: source.nom,
     success: true,
-    detail: { origine: source.origine, date: source.date, complet: !local },
+    detail: { origine: source.origine, date: source.date, complet: !!source.key && ADMIN_BACKEND === "supabase" },
   });
 }
 
