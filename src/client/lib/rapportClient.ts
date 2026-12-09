@@ -1,7 +1,7 @@
 // Espace client — rapport PDF d'une période : même mise en page que le rapport du Hub
 // (src/admin/pages/journees/rapportPdf.ts), à partir du bilan agrégé calculé côté serveur.
-import { centPourCent, COULEURS as C, type ContenuRapport } from "../../admin/pages/journees/rapportPdf";
-import type { BilanPeriode, Moyenne } from "./journees";
+import { besoinsPatients, colonnesSuivi, profilPatients, type ContenuRapport } from "../../admin/pages/journees/rapportPdf";
+import type { BilanPeriode } from "./journees";
 import { SEUIL_AIPD } from "../../../supabase/functions/_shared/fiche-logistique";
 
 const nb = (n: number) => n.toLocaleString("fr-FR");
@@ -11,16 +11,14 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const capitaliser = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** null si le bilan ne peut pas être établi (≤ SEUIL_AIPD avis). */
-export function contenuRapportClient(client: string, b: BilanPeriode, moyenne: Moyenne | null): ContenuRapport | null {
-  const r = b.resultats;
-  if (!r || !r.renseignes) return null;
-  const [pNon, pConsult, pExerese] = centPourCent([r.nonIndispensable, r.consultation, r.exerese]);
-  const orientes = r.consultation + r.exerese;
-  const p = (n: number) => (n / r.renseignes) * 100;
+export function contenuRapportClient(client: string, b: BilanPeriode): ContenuRapport | null {
+  if (!b.resultats || !b.resultats.renseignes) return null;
   const dates = b.journees.map((j) => j.date).sort();
   const debut = b.du || dates[0] || "";
   const fin = b.au || dates[dates.length - 1] || "";
   const auj = new Date().toISOString().slice(0, 10);
+  const ligne = (patients: number | undefined, avis: number, suivi: { orientes: number; renseignes: number } | null | undefined) =>
+    colonnesSuivi({ patients: patients ?? avis, orientes: suivi?.orientes ?? 0, renseignes: suivi?.renseignes ?? 0 }, !!suivi);
   return {
     nomFichier: ["AvisDoc", "Bilan des journées", client, debut && `du ${debut}`, fin && `au ${fin}`, auj].filter(Boolean).join(" - "),
     kicker: "BILAN DES JOURNÉES DE DÉPISTAGE",
@@ -29,36 +27,21 @@ export function contenuRapportClient(client: string, b: BilanPeriode, moyenne: M
     edite: `Édité le ${new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`,
     donneesArretees: null,
     chiffres: [
+      [nb(b.patients ?? b.avis), "patients vus"],
       [nb(b.avis), "avis dermatologiques rendus"],
-      [nb(b.journees.length), "journées réalisées"],
-      [`${pNon} %`, "des avis sans consultation nécessaire"],
-      [`${pConsult + pExerese} %`, "des avis orientant vers un dermatologue"],
+      [nb(b.journees.length), b.journees.length > 1 ? "journées réalisées" : "journée réalisée"],
+      [b.delais ? `${pct(b.delais.sous96h, b.delais.mesures)} %` : "—", "des avis rendus en moins de 96 h"],
     ],
-    recos: [
-      { label: "Consultation dermatologique non indispensable", n: r.nonIndispensable, p: pNon, couleur: C.cyan, reference: moyenne ? 100 - moyenne.pOrientation : undefined },
-      { label: "Consultation dermatologique conseillée", n: r.consultation, p: pConsult, couleur: C.marine, reference: moyenne?.pConsultation },
-      { label: "Exérèse indispensable", n: r.exerese, p: pExerese, couleur: C.orange, reference: moyenne?.pExerese },
-    ],
-    besoins: moyenne
-      ? {
-          total: { n: orientes, p: p(orientes), reference: moyenne.pOrientation },
-          consultation: { n: r.consultation, p: p(r.consultation), reference: moyenne.pConsultation },
-          exerese: { n: r.exerese, p: p(r.exerese), reference: moyenne.pExerese },
-          baseReference: moyenne.renseignes,
-        }
-      : null,
-    texteRecos:
-      `Dans ${pNon} % des avis, le dermatologue a jugé qu'une consultation n'était pas nécessaire. Pour les ${nb(orientes)} autres, une consultation dermatologique a été conseillée` +
-      (r.exerese ? `, dont ${nb(r.exerese)} avec une exérèse jugée indispensable` : "") +
-      ".",
-    delais: b.delais
-      ? { p96: pct(b.delais.sous96h, b.delais.mesures), medianeH: Math.round(b.delais.medianeH) }
-      : null,
-    journees: b.journees.map((j) => ({ date: jourCourt(j.date), lieu: j.lieu, avis: nb(j.avis) })),
+    besoins: besoinsPatients(b.bilanPatients),
+    profil: profilPatients(b.bilanPatients),
+    journees: b.journees.flatMap((j) => [
+      { date: jourCourt(j.date), lieu: j.lieu, ...ligne(j.patients, j.avis, j.suivi), niveau: 0 as const },
+      ...(j.requerants ?? []).map((r) => ({ date: r.libelle, lieu: "", ...ligne(r.patients, 0, r.suivi), niveau: 1 as const })),
+    ]),
     note:
-      "Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées." +
-      (moyenne ? ` Moyenne AvisDoc : l'ensemble des avis rendus lors des journées de dépistage (${nb(moyenne.renseignes)} avis).` : "") +
-      ` Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_AIPD} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
+      "Chiffres établis à partir des avis rendus par les dermatologues du réseau AvisDoc lors des journées citées. Patients comptés une fois par journée ; " +
+      "un patient est orienté vers un professionnel de santé quand l'avis conseille une consultation ou une exérèse. Requérants numérotés, sans leur nom. " +
+      `Ce bilan ne contient aucune donnée individuelle ; il n'est établi qu'au-delà de ${SEUIL_AIPD} avis, et le suivi d'une ligne n'est montré qu'au-delà de ${SEUIL_AIPD} avis, pour qu'aucun chiffre ne permette d'identifier une personne.`,
     moisEdition: capitaliser(new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })),
   };
 }

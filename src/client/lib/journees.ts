@@ -81,16 +81,33 @@ export const journeesRepo = {
   },
 };
 
+import type { BilanPatients } from "../../../supabase/functions/_shared/bilan-patients";
+
 export interface Moyenne { renseignes: number; pConsultation: number; pExerese: number; pOrientation: number }
 
 export interface BilanPeriode {
   du: string;
   au: string;
-  journees: { date: string; lieu: string; avis: number }[];
+  /** `patients`, `suivi`, `requerants` : absents avant le déploiement du serveur. */
+  journees: {
+    date: string;
+    lieu: string;
+    avis: number;
+    patients?: number;
+    suivi?: SuiviLigne;
+    requerants?: { libelle: string; patients: number; suivi: SuiviLigne }[];
+  }[];
   avis: number;
+  /** Patients vus (dédupliqués sur chaque journée) ; absent avant le déploiement du serveur. */
+  patients?: number;
   resultats: { renseignes: number; nonIndispensable: number; consultation: number; exerese: number } | null;
   delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number; sous96h: number } | null;
+  /** Orientation et profil des patients ; null sous le seuil, absent avant le déploiement du serveur. */
+  bilanPatients?: BilanPatients | null;
 }
+
+/** Suivi d'une ligne du bilan ; null sous le seuil de l'AIPD. */
+type SuiviLigne = { orientes: number; renseignes: number } | null;
 
 /** Bilan agrégé d'une période (bornes incluses, vides = sans borne). */
 export async function bilanPeriode(du: string, au: string): Promise<{ client: string; bilan: BilanPeriode; moyenne: Moyenne | null }> {
