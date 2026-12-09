@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleCase, cleChemin, croiser, texteCase, TOTAL, versCsv, type Config, type Contexte } from "./tcd";
+import { cleCase, cleChemin, croiser, semaineIso, texteCase, TOTAL, versCsv, type Config, type Contexte } from "./tcd";
 import type { Expertise } from "./expertises";
 
 const ctx: Contexte = { clientDe: new Map(), lieuDe: new Map() };
@@ -42,6 +42,14 @@ describe("tableau croisé des expertises", () => {
     expect(val(x, ["2026-12"], TOTAL, "uniques:patient")).toBe("1");
     expect(val(x, ["2026-11"], TOTAL, "nb:patient")).toBe("0");
     expect(val(x, TOTAL, TOTAL, "uniques:dossier")).toBe("4");
+  });
+  it("numérote les semaines selon l'ISO 8601", () => {
+    expect(["2026-12-09", "2027-01-01", "2026-01-01", "2024-12-30", "2021-01-03"].map(semaineIso)).toEqual(["2026-S50", "2026-S53", "2026-S01", "2025-S01", "2020-S53"]);
+  });
+  it("croise les identifiants comme des champs", () => {
+    const x = croiser(l, cfg({ lignes: ["idPatient"], filtres: { jourSemaine: ["Mardi"] } }), ctx);
+    expect(x.lignes.map((r) => r.chemin[0])).toEqual(["a", "Non renseigné"]);
+    expect(val(x, ["a"], TOTAL)).toBe("2");
   });
   it("filtre sur plusieurs valeurs à la fois", () => {
     const x = croiser(l, cfg({ lignes: ["mois"], filtres: { sexe: ["Homme"], mois: [] } }), ctx);

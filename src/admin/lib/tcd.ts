@@ -5,7 +5,7 @@
 // Règle de l'AIPD : dès qu'une dimension porte sur un résultat dermatologique (recommandation,
 // diagnostic préliminaire), une case de 10 dossiers ou moins est masquée.
 
-import { enJournee, issueDe, SEUIL_AIPD, type Expertise } from "./expertises";
+import { enJournee, issueDe, SEUIL_AIPD, type Expertise, type Interrogatoire } from "./expertises";
 import { DIAGNOSTICS, libelleDiagnostic, trancheAge, TRANCHES_AGE } from "./patients";
 
 export interface Contexte {
@@ -15,9 +15,14 @@ export interface Contexte {
   lieuDe: Map<string, string>;
 }
 
+/** Rubriques des « Champs disponibles », dans l'ordre d'affichage. */
+export const GROUPES = ["Dates", "Journée", "Dossier", "Patient", "Interrogatoire", "Photos", "Résultat", "Identifiants"] as const;
+export type Groupe = (typeof GROUPES)[number];
+
 export interface Dimension {
   cle: string;
   label: string;
+  groupe: Groupe;
   /** Porte sur un résultat dermatologique : masquage AIPD, et absente si les résultats sont masqués. */
   resultat?: boolean;
   /** Le nom d'un professionnel (affiché selon le réglage des noms). */
@@ -39,22 +44,61 @@ const trancheDelai = (h: number | null) => (h === null ? "Non mesuré" : h <= 24
 
 const RECOS = ["Consultation non indispensable", "Consultation conseillée", "Exérèse indispensable", NR] as const;
 
+const JOURS_SEMAINE = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"] as const;
+const HEURES = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")} h`);
+const jourDe = (t: string) => (/^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : "");
+const utc = (j: string) => new Date(Date.UTC(Number(j.slice(0, 4)), Number(j.slice(5, 7)) - 1, Number(j.slice(8, 10))));
+/** Jour de la semaine (lundi = 0) d'une date « AAAA-MM-JJ ». */
+const rangJour = (j: string) => (utc(j).getUTCDay() + 6) % 7;
+/** Semaine ISO 8601 : « 2026-S49 ». */
+export function semaineIso(j: string): string {
+  if (!j) return NR;
+  const d = utc(j);
+  d.setUTCDate(d.getUTCDate() + 3 - rangJour(j)); // le jeudi de la semaine
+  const an = d.getUTCFullYear();
+  const n = 1 + Math.floor((d.getTime() - Date.UTC(an, 0, 1)) / (7 * 86400000));
+  return `${an}-S${String(n).padStart(2, "0")}`;
+}
+const heureDe = (t: string) => (/\d{2}:\d{2}$/.test(t) ? `${t.slice(-5, -3)} h` : NR);
+const interro = (k: keyof Interrogatoire) => (e: Expertise) => e.interrogatoire?.[k] || NR;
+const ORDRE_REPONSE = ["Oui", "Non", "Inconnue", NR];
+
 export const DIMENSIONS: Dimension[] = [
-  { cle: "mois", label: "Mois d'envoi", valeur: (e) => e.envoi.slice(0, 7) || NR, chronologique: true },
-  { cle: "annee", label: "Année d'envoi", valeur: (e) => e.envoi.slice(0, 4) || NR, chronologique: true },
-  { cle: "journee", label: "En journée de dépistage", valeur: (e) => (enJournee(e) ? "En journée" : "Hors journée"), ordre: ["En journée", "Hors journée"] },
-  { cle: "client", label: "Client (journées)", valeur: (e, c) => c.clientDe.get(e.id) || (enJournee(e) ? NR : "Hors journée") },
-  { cle: "lieu", label: "Lieu de la journée", valeur: (e, c) => c.lieuDe.get(e.id) || e.lieu || (enJournee(e) ? NR : "Hors journée") },
-  { cle: "profession", label: "Profession du requérant", valeur: (e) => e.profession || NR },
-  { cle: "requis", label: "Requis (dermatologue)", nom: true, valeur: (e) => e.requis || NR },
-  { cle: "photos", label: "Nombre de photos", valeur: (e) => tranchePhotos(nombrePhotos(e)), ordre: TRANCHES_PHOTOS_TCD },
-  { cle: "sexe", label: "Sexe du patient", valeur: (e) => (e.sexe === "F" ? "Femme" : e.sexe === "H" ? "Homme" : NR), ordre: ["Femme", "Homme", NR] },
-  { cle: "age", label: "Tranche d'âge", valeur: (e) => trancheAge(e.anneeNaissance, Number(e.envoi.slice(0, 4))), ordre: TRANCHES_AGE },
-  { cle: "departement", label: "Département du patient", valeur: (e) => e.departementPatient || NR },
-  { cle: "delai", label: "Délai de réponse", valeur: (e) => trancheDelai(e.delaiH), ordre: TRANCHES_DELAI },
-  { cle: "urgent", label: "Urgent", valeur: (e) => (e.urgent ? "Urgent" : "Non urgent"), ordre: ["Urgent", "Non urgent"] },
+  // Dates
+  { cle: "jour", groupe: "Dates", label: "Date d'envoi (jour)", valeur: (e) => jourDe(e.envoi) || NR, chronologique: true },
+  { cle: "semaine", groupe: "Dates", label: "Semaine d'envoi", valeur: (e) => semaineIso(jourDe(e.envoi)), chronologique: true },
+  { cle: "mois", groupe: "Dates", label: "Mois d'envoi", valeur: (e) => e.envoi.slice(0, 7) || NR, chronologique: true },
+  { cle: "annee", groupe: "Dates", label: "Année d'envoi", valeur: (e) => e.envoi.slice(0, 4) || NR, chronologique: true },
+  { cle: "jourSemaine", groupe: "Dates", label: "Jour de la semaine (envoi)", valeur: (e) => (jourDe(e.envoi) ? JOURS_SEMAINE[rangJour(jourDe(e.envoi))] : NR), ordre: [...JOURS_SEMAINE, NR] },
+  { cle: "heure", groupe: "Dates", label: "Heure d'envoi", valeur: (e) => heureDe(e.envoi), ordre: [...HEURES, NR] },
+  { cle: "jourAffectation", groupe: "Dates", label: "Date d'affectation (jour)", valeur: (e) => jourDe(e.affectation) || NR, chronologique: true },
+  { cle: "jourReponse", groupe: "Dates", label: "Date de réponse (jour)", valeur: (e) => jourDe(e.reponse) || NR, chronologique: true },
+  { cle: "moisReponse", groupe: "Dates", label: "Mois de réponse", valeur: (e) => e.reponse.slice(0, 7) || NR, chronologique: true },
+  // Journée de dépistage
+  { cle: "journee", groupe: "Journée", label: "En journée de dépistage", valeur: (e) => (enJournee(e) ? "En journée" : "Hors journée"), ordre: ["En journée", "Hors journée"] },
+  { cle: "dateJournee", groupe: "Journée", label: "Date de la journée", valeur: (e) => e.date || (enJournee(e) ? NR : "Hors journée"), chronologique: true },
+  { cle: "client", groupe: "Journée", label: "Client (journées)", valeur: (e, c) => c.clientDe.get(e.id) || (enJournee(e) ? NR : "Hors journée") },
+  { cle: "lieu", groupe: "Journée", label: "Lieu de la journée", valeur: (e, c) => c.lieuDe.get(e.id) || e.lieu || (enJournee(e) ? NR : "Hors journée") },
+  // Dossier
+  { cle: "profession", groupe: "Dossier", label: "Profession du requérant", valeur: (e) => e.profession || NR },
+  { cle: "requis", groupe: "Dossier", label: "Requis (dermatologue)", nom: true, valeur: (e) => e.requis || NR },
+  { cle: "delai", groupe: "Dossier", label: "Délai de réponse", valeur: (e) => trancheDelai(e.delaiH), ordre: TRANCHES_DELAI },
+  { cle: "urgent", groupe: "Dossier", label: "Urgent", valeur: (e) => (e.urgent ? "Urgent" : "Non urgent"), ordre: ["Urgent", "Non urgent"] },
+  // Patient
+  { cle: "sexe", groupe: "Patient", label: "Sexe du patient", valeur: (e) => (e.sexe === "F" ? "Femme" : e.sexe === "H" ? "Homme" : NR), ordre: ["Femme", "Homme", NR] },
+  { cle: "age", groupe: "Patient", label: "Tranche d'âge", valeur: (e) => trancheAge(e.anneeNaissance, Number(e.envoi.slice(0, 4))), ordre: TRANCHES_AGE },
+  { cle: "departement", groupe: "Patient", label: "Département du patient", valeur: (e) => e.departementPatient || NR },
+  // Interrogatoire (facteurs de risque)
+  { cle: "atcdCancer", groupe: "Interrogatoire", label: "Antécédent de cancer cutané", valeur: interro("atcdCancer"), ordre: ORDRE_REPONSE },
+  { cle: "atcdFamilial", groupe: "Interrogatoire", label: "Antécédent familial de mélanome", valeur: interro("atcdFamilial"), ordre: ORDRE_REPONSE },
+  { cle: "phototypeClair", groupe: "Interrogatoire", label: "Phototype clair", valeur: interro("phototypeClair"), ordre: ORDRE_REPONSE },
+  { cle: "immunodepression", groupe: "Interrogatoire", label: "Immunodépression", valeur: interro("immunodepression"), ordre: ORDRE_REPONSE },
+  // Photos
+  { cle: "photos", groupe: "Photos", label: "Nombre de photos", valeur: (e) => tranchePhotos(nombrePhotos(e)), ordre: TRANCHES_PHOTOS_TCD },
+  // Résultat (AIPD)
   {
     cle: "recommandation",
+    groupe: "Résultat",
     label: "Recommandation",
     resultat: true,
     valeur: (e) => {
@@ -63,7 +107,12 @@ export const DIMENSIONS: Dimension[] = [
     },
     ordre: RECOS,
   },
-  { cle: "diagnostic", label: "Diagnostic préliminaire", resultat: true, valeur: (e) => libelleDiagnostic(e.diagnostic), ordre: DIAGNOSTICS },
+  { cle: "diagnostic", groupe: "Résultat", label: "Diagnostic préliminaire", resultat: true, valeur: (e) => libelleDiagnostic(e.diagnostic), ordre: DIAGNOSTICS },
+  // Identifiants (une modalité par valeur)
+  { cle: "idDossier", groupe: "Identifiants", label: "ID dossier", valeur: (e) => e.id || NR },
+  { cle: "idPatient", groupe: "Identifiants", label: "ID patient", valeur: (e) => e.patientId || NR },
+  { cle: "idRequerant", groupe: "Identifiants", label: "Requérant", nom: true, valeur: (e) => e.requerant || NR },
+  { cle: "idJournee", groupe: "Identifiants", label: "Journée (date · lieu)", valeur: (e, c) => (e.date ? `${e.date} · ${c.lieuDe.get(e.id) || e.lieu}` : "Hors journée"), chronologique: true },
 ];
 
 /** Identifiants sur lesquels compter les valeurs (renseignées) et les valeurs uniques. Une valeur vide ne compte pas. */

@@ -46,6 +46,7 @@ import {
   cleChemin,
   croiser,
   DIMENSIONS,
+  GROUPES,
   IDENTIFIANTS,
   MESURES,
   MESURES_BASE,
@@ -114,9 +115,23 @@ function reglagesInitiaux(): Reglages {
 const libelleMois = (k: string) => (/^\d{4}-\d{2}$/.test(k) ? new Date(`${k}-15T12:00:00`).toLocaleDateString("fr-FR", { month: "short", year: "numeric" }) : k);
 const dimension = (cle: string) => DIMENSIONS.find((d) => d.cle === cle) as Dimension;
 /** Libellé texte d'une modalité (CSV, recherche). */
-const libelleTexte = (cle: string, v: string) => (cle === "mois" ? libelleMois(v) : dimension(cle)?.nom ? nomPro(v) || v : v);
+const libelleJour = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(`${k}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) : k);
+const libelleSemaine = (k: string) => (/^\d{4}-S\d{2}$/.test(k) ? `Semaine ${Number(k.slice(6))} · ${k.slice(0, 4)}` : k);
+const libelleIdJournee = (k: string) => (/^\d{4}-\d{2}-\d{2} · /.test(k) ? `${libelleJour(k.slice(0, 10))} · ${k.slice(13)}` : k);
+const libelleTexte = (cle: string, v: string) =>
+  cle === "mois" || cle === "moisReponse"
+    ? libelleMois(v)
+    : cle === "jour" || cle === "jourAffectation" || cle === "jourReponse" || cle === "dateJournee"
+      ? libelleJour(v)
+      : cle === "semaine"
+        ? libelleSemaine(v)
+        : cle === "idJournee"
+          ? libelleIdJournee(v)
+          : dimension(cle)?.nom
+            ? nomPro(v) || v
+            : v;
 /** Libellé affiché (noms des professionnels selon les réglages). */
-const Libelle = ({ cle, v }: { cle: string; v: string }) => (dimension(cle)?.nom ? <NomPro nom={v} vide="Requis masqué" /> : <>{libelleTexte(cle, v)}</>);
+const Libelle = ({ cle, v }: { cle: string; v: string }) => (dimension(cle)?.nom ? <NomPro nom={v} vide="Nom masqué" /> : <>{libelleTexte(cle, v)}</>);
 
 export default function Tcd() {
   const { statut, source, expertises, index } = useExpertisesStats();
@@ -346,7 +361,15 @@ export default function Tcd() {
               </label>
             }
           >
-            {champsVisibles.map((k) => puce(k, "champs"))}
+            {GROUPES.map((g) => {
+              const ks = champsVisibles.filter((k) => dimension(k).groupe === g);
+              return ks.length ? (
+                <div key={g} className="flex w-full flex-wrap items-center gap-1.5 border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                  <span className="w-24 shrink-0 text-[11px] font-semibold text-muted-foreground">{g}</span>
+                  {ks.map((k) => puce(k, "champs"))}
+                </div>
+              ) : null;
+            })}
           </ZoneDepot>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <ZoneDepot zone="filtres" titre="Filtres" aide="Déposez un champ pour filtrer ses valeurs" ids={filtres.map((k) => PREFIXE_FILTRE + k)}>
@@ -610,7 +633,7 @@ function MenuFiltre({
         <span className="ml-auto text-muted-foreground">{choisis.length ? `${choisis.length} choisi${choisis.length > 1 ? "s" : ""}` : "Tout"}</span>
       </div>
       <ul className="max-h-64 overflow-y-auto">
-        {visibles.map((o) => (
+        {visibles.slice(0, MAX_VALEURS_MENU).map((o) => (
           <li key={o.valeur}>
             <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted/60">
               <input type="checkbox" checked={set.has(o.valeur)} onChange={() => basculer(o.valeur)} className="accent-avisdoc-teal" />
@@ -622,6 +645,11 @@ function MenuFiltre({
           </li>
         ))}
         {!visibles.length && <li className="px-1.5 py-2 text-muted-foreground">Aucune valeur.</li>}
+        {visibles.length > MAX_VALEURS_MENU && (
+          <li className="px-1.5 py-2 text-[12px] text-muted-foreground">
+            {nombre(visibles.length - MAX_VALEURS_MENU)} autres valeurs : affinez la recherche (« Tout cocher » les prend toutes).
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -653,6 +681,9 @@ function arbre(x: Croisement): Rang[] {
   });
   return racine;
 }
+
+/** Valeurs listées dans un menu de filtre (un identifiant peut en avoir des milliers). */
+const MAX_VALEURS_MENU = 300;
 
 const aide = createColumnHelper<Rang>();
 
