@@ -11,6 +11,7 @@
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
 import { cleJournee, SEUIL_AIPD } from "./fiche-logistique.ts";
 import { COLONNES_EXPERTISES, lignesCsv, normaliserEntete, reduireExpertises, type ChampExpertise } from "./extraction-expertises.ts";
+import { bilanPatients, parRequerant, suiviPatients, type AvisPatient, type BilanPatients } from "./bilan-patients.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const BUCKET = env("JOURNEES_S3_BUCKET") || "avisdoc-exports";
@@ -328,7 +329,11 @@ export interface StatsJournee {
 const cleExpertise = (date: string, lieu: string, numero: number | null) =>
   `${date}|${normaliser(lieu).replace(/[@._-]/g, " ").replace(/\s+/g, " ")}|${numero ?? ""}`;
 
-interface AvisBrut { reco: string; delaiH: number | null }
+/**
+ * `patient` : identifiant pseudonymisé du patient, à défaut le dossier (ancien format).
+ * `requerant` ne quitte jamais le serveur : le bilan ne renvoie que « Requérant 1 », « Requérant 2 »…
+ */
+interface AvisBrut { reco: string; delaiH: number | null; patient: string; sexe: "F" | "H" | ""; age: number | null; requerant: string }
 
 /** Les expertises de la dernière extraction : en journée (date|lieu|numéro) et par identifiant de dossier. */
 export interface IndexAvis {
@@ -366,8 +371,15 @@ export function indexerAvis(octets: Uint8Array): IndexAvis {
       return "";
     };
     const d = v("delaiH").replace(",", ".");
-    const avis: AvisBrut = { reco: v("recommandation").replace(/\s+/g, " ").toLowerCase(), delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null };
     const id = v("id");
+    const avis: AvisBrut = {
+      reco: v("recommandation").replace(/\s+/g, " ").toLowerCase(),
+      delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null,
+      patient: v("patientId") || `dossier:${id}`,
+      sexe: /^(f|female|femme)$/i.test(v("sexe")) ? "F" : /^(m|h|male|homme)$/i.test(v("sexe")) ? "H" : "",
+      age: ageA(v("anneeNaissance"), jourDe(v("envoi"))),
+      requerant: v("requerant"),
+    };
     if (id) idx.parId.set(id, avis);
     const date = jourDe(v("date"));
     const num = v("numero");
@@ -376,6 +388,13 @@ export function indexerAvis(octets: Uint8Array): IndexAvis {
     idx.parCle.set(k, [...(idx.parCle.get(k) ?? []), avis]);
   }
   return idx;
+}
+
+/** Âge à la date de l'avis (année d'envoi − année de naissance), null si l'une manque. */
+function ageA(naissance: string, envoi: string): number | null {
+  const n = Number(naissance);
+  const a = Number(envoi.slice(0, 4));
+  return naissance && Number.isFinite(n) && n >= 1900 && a ? a - n : null;
 }
 
 /** Les avis d'une journée : par numéro (export) et par identifiant (journée historique). */
@@ -463,15 +482,40 @@ export function moyenneAvisdoc(index: IndexAvis, idsHistoriques: string[] = []):
   return { renseignes: r.renseignes, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };
 }
 
+const versAvisPatient = (a: AvisBrut): AvisPatient => {
+  const i = issue(a.reco);
+  return { patient: a.patient, issue: i, sexe: a.sexe, age: a.age, requerant: a.requerant };
+};
+
+/** Suivi d'une ligne : rien sur SEUIL_AIPD avis ou moins. */
+const suiviLigne = (avis: AvisBrut[]) => {
+  const s = suiviPatients(avis.map(versAvisPatient));
+  return { patients: s.patients, suivi: avis.length > SEUIL_AIPD ? { orientes: s.orientes, renseignes: s.renseignes } : null };
+};
+
+/** Une journée du bilan, et ses requérants (anonymisés) quand ils sont plusieurs. */
+export interface LigneBilan {
+  date: string;
+  lieu: string;
+  avis: number;
+  patients: number;
+  suivi: { orientes: number; renseignes: number } | null;
+  requerants?: { libelle: string; patients: number; suivi: { orientes: number; renseignes: number } | null }[];
+}
+
 export interface BilanPeriode {
   du: string;
   au: string;
-  journees: { date: string; lieu: string; avis: number }[];
+  journees: LigneBilan[];
   avis: number;
+  /** Patients vus : dédupliqués sur chaque journée, additionnés. */
+  patients: number;
   /** null si ≤ SEUIL_AIPD avis sur la période. */
   resultats: { renseignes: number; nonIndispensable: number; consultation: number; exerese: number } | null;
   /** null si trop peu de délais mesurés. */
   delais: { mesures: number; medianeH: number; sous24h: number; sous48h: number; sous96h: number } | null;
+  /** Orientation et profil des patients ; null si ≤ SEUIL_AIPD avis sur la période. */
+  bilanPatients: BilanPatients | null;
 }
 
 /** Bilan agrégé des journées passées comprises entre `du` et `au` (bornes incluses, vides = sans borne). */
@@ -482,11 +526,29 @@ export function bilanPeriode(js: JourneeClient[], index: IndexAvis, du: string, 
   const r = repartir(tous);
   const delais = tous.map((a) => a.delaiH).filter((x): x is number => x !== null).sort((a, b) => a - b);
   const m = delais.length;
+  const numeros = new Map<string, number>();
   return {
     du,
     au,
-    journees: lignes.map((l) => ({ date: l.j.date, lieu: l.j.lieu, avis: l.avis.length })),
+    journees: lignes.map((l) => {
+      const requerants = parRequerant(l.avis.map(versAvisPatient), numeros);
+      return {
+        date: l.j.date,
+        lieu: l.j.lieu,
+        avis: l.avis.length,
+        ...suiviLigne(l.avis),
+        ...(requerants.length > 1
+          ? {
+              requerants: requerants.map((r) => {
+                const s = suiviPatients(r.avis);
+                return { libelle: r.libelle, patients: s.patients, suivi: r.avis.length > SEUIL_AIPD ? { orientes: s.orientes, renseignes: s.renseignes } : null };
+              }),
+            }
+          : {}),
+      };
+    }),
     avis: tous.length,
+    patients: lignes.reduce((s, l) => s + new Set(l.avis.map((a) => a.patient)).size, 0),
     resultats: tous.length > SEUIL_AIPD ? { renseignes: r.renseignes, nonIndispensable: r.non, consultation: r.consultation, exerese: r.exerese } : null,
     delais: m > SEUIL_AIPD
       ? {
@@ -497,5 +559,6 @@ export function bilanPeriode(js: JourneeClient[], index: IndexAvis, du: string, 
           sous96h: delais.filter((d) => d <= 96).length,
         }
       : null,
+    bilanPatients: tous.length > SEUIL_AIPD ? bilanPatients(lignes.map((l) => l.avis.map(versAvisPatient))) : null,
   };
 }

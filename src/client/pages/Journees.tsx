@@ -74,8 +74,8 @@ export function Journees({ clientNom, vue }: { clientNom: string; vue: "avenir" 
   async function telechargerRapport() {
     setExport(true);
     try {
-      const { client, bilan, moyenne: m } = await bilanPeriode(du, au);
-      const contenu = contenuRapportClient(client || clientNom, bilan, m);
+      const { client, bilan } = await bilanPeriode(du, au);
+      const contenu = contenuRapportClient(client || clientNom, bilan);
       if (!contenu) {
         toast.error(`Rapport indisponible : il faut plus de ${SEUIL_AIPD} avis sur la période (${bilan.avis} pour le moment).`);
         return;

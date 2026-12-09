@@ -5,23 +5,37 @@ import type { BilanPeriode } from "./journees";
 const bilan = (resultats: BilanPeriode["resultats"], avis = 40): BilanPeriode => ({
   du: "2026-01-01",
   au: "2026-06-30",
-  journees: [{ date: "2026-02-03", lieu: "Siège", avis }],
+  journees: [
+    {
+      date: "2026-02-03", lieu: "Siège", avis, patients: 36, suivi: { orientes: 9, renseignes: 36 },
+      requerants: [
+        { libelle: "Requérant 1", patients: 30, suivi: { orientes: 8, renseignes: 30 } },
+        { libelle: "Requérant 2", patients: 6, suivi: null },
+      ],
+    },
+  ],
   avis,
+  patients: 36,
   resultats,
   delais: null,
+  bilanPatients: { patients: 36, renseignes: 36, orientes: 9, exerese: 2, sexe: { femmes: 20, hommes: 16, inconnu: 0 }, ages: [4, 6, 8, 10, 8, 0] },
 });
 
 describe("rapport client d'une période", () => {
-  it("met en avant les besoins de consultation avec la moyenne AvisDoc", () => {
-    const c = contenuRapportClient("ACME", bilan({ renseignes: 40, nonIndispensable: 30, consultation: 8, exerese: 2 }), {
-      renseignes: 900, pConsultation: 20, pExerese: 5, pOrientation: 25,
-    })!;
-    expect(c.besoins?.total).toEqual({ n: 10, p: 25, reference: 25 });
-    expect(c.recos.map((r) => r.p)).toEqual([75, 20, 5]);
+  it("compte les besoins en patients, sans moyenne AvisDoc", () => {
+    const c = contenuRapportClient("ACME", bilan({ renseignes: 40, nonIndispensable: 30, consultation: 8, exerese: 2 }))!;
+    expect(c.besoins).toEqual({ base: 36, orientes: { n: 9, p: 25 }, exerese: { n: 2, p: 6 } });
+    expect(c.profil?.sexe).toEqual([{ label: "Femmes", p: 56 }, { label: "Hommes", p: 44 }]);
+    expect(c.profil?.ages.map((a) => a.label)).not.toContain("Âge inconnu");
+    expect(c.journees?.map((j) => [j.date, j.patients, j.suivi, j.suiviP])).toEqual([
+      ["3 févr. 2026", "36", "9", "25 %"],
+      ["Requérant 1", "30", "8", "27 %"],
+      ["Requérant 2", "6", "—", "—"],
+    ]);
+    expect(c.note).not.toContain("Moyenne");
     expect(c.sousTitre).toBe("du 1 janvier 2026 au 30 juin 2026");
-    expect(c.nomFichier).toContain("du 2026-01-01");
   });
   it("refuse sous le seuil AIPD", () => {
-    expect(contenuRapportClient("ACME", bilan(null, 8), null)).toBeNull();
+    expect(contenuRapportClient("ACME", bilan(null, 8))).toBeNull();
   });
 });
