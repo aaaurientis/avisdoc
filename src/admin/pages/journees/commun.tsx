@@ -70,7 +70,7 @@ export function CadreJournees({ titre, children }: { titre: string; children: Re
             {source && (
               <button
                 type="button"
-                onClick={() => telechargerExtraction(source, user?.email ?? "")}
+                onClick={() => void telechargerExtraction(source, user?.email ?? "").catch((e) => window.alert(`Téléchargement impossible : ${e instanceof Error ? e.message : String(e)}`))}
                 className={boutonCls}
                 title={`Télécharger ${source.nom}`}
               >

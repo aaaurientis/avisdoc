@@ -47,6 +47,8 @@ export interface Source {
   nom: string;
   date: string;
   texte: string;
+  /** Clé du fichier dans le bucket : le téléchargement prend le fichier exact (toutes colonnes). */
+  key?: string;
 }
 
 /** Les extractions du bucket, la plus récente d'abord. */
@@ -80,24 +82,31 @@ export async function lireExtractionS3(f: FichierS3, bucket: string, prefixe: st
   const r = await appeler<{ fichiers: { key: string; contenu?: string; erreur?: string }[] }>({ action: "lire", keys: [f.key] });
   const lu = r.fichiers[0];
   if (!lu || lu.contenu === undefined) throw new ErreurJournees(lu?.erreur ?? "Fichier illisible.");
-  return { origine: `S3 · ${bucket}/${prefixe}`, nom, date: dateDuFichier(f), texte: lu.contenu };
+  return { origine: `S3 · ${bucket}/${prefixe}`, nom, date: dateDuFichier(f), texte: lu.contenu, key: f.key };
 }
 
 /**
- * Télécharge l'extraction affichée, telle qu'elle est dans le bucket, en CSV.
- * Écrite en UTF-8 avec la marque d'ordre des octets : Excel lit ainsi les accents correctement.
- * Le téléchargement est noté au journal d'audit (le fichier contient des coordonnées de contacts).
+ * Télécharge l'extraction affichée, telle qu'elle est dans le bucket (toutes les colonnes : pour les
+ * expertises, les données médicales comprises), par un lien signé valable 5 minutes.
+ * Démo : le texte affiché, en UTF-8 avec la marque d'ordre des octets (accents lus par Excel).
+ * Chaque téléchargement est noté au journal d'audit.
  */
-export function telechargerExtraction(source: Source, par: string): void {
-  const bom = String.fromCharCode(0xfeff);
-  const url = URL.createObjectURL(new Blob([bom + source.texte], { type: "text/csv;charset=utf-8" }));
+export async function telechargerExtraction(source: Source, par: string): Promise<void> {
   const lien = document.createElement("a");
+  let url: string;
+  let local = false;
+  if (source.key && ADMIN_BACKEND === "supabase") {
+    url = (await appeler<{ url: string }>({ action: "lien", key: source.key })).url;
+  } else {
+    url = URL.createObjectURL(new Blob([String.fromCharCode(0xfeff) + source.texte], { type: "text/csv;charset=utf-8" }));
+    lien.download = /\.csv$/i.test(source.nom) ? source.nom : `${source.nom}.csv`;
+    local = true;
+  }
   lien.href = url;
-  lien.download = /\.csv$/i.test(source.nom) ? source.nom : `${source.nom}.csv`;
   document.body.appendChild(lien);
   lien.click();
   lien.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  if (local) window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   void logAudit({
     actorEmail: par,
     category: "data",
@@ -105,7 +114,7 @@ export function telechargerExtraction(source: Source, par: string): void {
     entity: "journees_s3",
     entityId: source.nom,
     success: true,
-    detail: { origine: source.origine, date: source.date },
+    detail: { origine: source.origine, date: source.date, complet: !local },
   });
 }
 
