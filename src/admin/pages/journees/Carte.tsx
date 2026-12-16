@@ -19,17 +19,9 @@ import { useExpertises, useJournees } from "../../data/journeesStore";
 import { fetchMapsKey, loadGoogleMaps } from "../../lib/googleMaps";
 import { clePoint, normaliser, useLieux, type Coord } from "./lieux";
 import { cleJournee } from "../../lib/expertises";
-import { aujourdhuiISO, compterPar, dansLaPeriode, estPassee, type JourneeDepistage, type Periode } from "../../lib/journees";
-import { cn } from "@/lib/utils";
+import { aujourdhuiISO, compterPar, dansLaPlage, estPassee, type JourneeDepistage } from "../../lib/journees";
+import { LignePeriode, PastillesPeriode, usePeriode } from "./periode";
 import { CadreJournees, Choix, jour } from "./commun";
-
-const PERIODES: { cle: Periode; label: string }[] = [
-  { cle: "avenir", label: "À venir" },
-  { cle: "30j", label: "30 jours" },
-  { cle: "90j", label: "90 jours" },
-  { cle: "12m", label: "12 mois" },
-  { cle: "tout", label: "Tout" },
-];
 
 const COULEUR_AVENIR = "#EC7735"; // orange de la charte
 const COULEUR_PASSEE = "#0CA6DF"; // cyan de la charte
@@ -56,7 +48,7 @@ interface Lieu {
 function Contenu() {
   const { extraction } = useJournees();
   const { index, statut: statutExp, source: sourceExp } = useExpertises();
-  const [periode, setPeriode] = useState<Periode>("tout");
+  const { choix, setChoix, dates, setDates, plage } = usePeriode("tout");
   const [client, setClient] = useState("");
   const [requis, setRequis] = useState("");
   // Nombre de journées dans les cercles (1 compris) : un réglage gardé dans le navigateur.
@@ -97,8 +89,8 @@ function Contenu() {
   const clients = useMemo(() => compterPar(toutes, (j) => j.client).map((c) => c.cle), [toutes]);
   const lesRequis = useMemo(() => compterPar(toutes, (j) => j.requis).map((c) => c.cle), [toutes]);
   const journees = useMemo(
-    () => dansLaPeriode(toutes, periode).filter((j) => j.lieu && (!client || j.client === client) && (!requis || j.requis === requis)),
-    [toutes, periode, client, requis],
+    () => dansLaPlage(toutes, plage, (j) => j.date).filter((j) => j.lieu && (!client || j.client === client) && (!requis || j.requis === requis)),
+    [toutes, plage, client, requis],
   );
 
   // Un point = un client à un endroit (écritures identiques à la casse et aux accents près), avec
@@ -137,19 +129,7 @@ function Contenu() {
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        {PERIODES.map((p) => (
-          <button
-            key={p.cle}
-            type="button"
-            onClick={() => setPeriode(p.cle)}
-            className={cn(
-              "rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
-              periode === p.cle ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
-            )}
-          >
-            {p.label}
-          </button>
-        ))}
+        <PastillesPeriode choix={choix} changer={setChoix} />
         <Choix valeur={client} changer={setClient} options={clients} tous="Tous les clients" />
         <Choix valeur={requis} changer={setRequis} options={lesRequis} tous="Tous les requis" />
       </div>
@@ -191,6 +171,7 @@ function Contenu() {
             </label>
           </span>
         </div>
+      <LignePeriode choix={choix} dates={dates} changerDates={setDates} plage={plage} journees />
         <CarteGoogle lieux={lieux} coords={coords} participants={participants} avecNombre={avecNombre} distinguer={distinguer} />
       </Card>
 

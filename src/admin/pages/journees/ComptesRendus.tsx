@@ -7,13 +7,14 @@ import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats, useJournees } from "../../data/journeesStore";
 import { comptesRequerants } from "../../data/comptesRequerants";
 import { journeeDesAvis, LIBELLES_PERSONNE, personnes, type TypePersonne } from "../../lib/comptesRendus";
-import { compterPar, dansLaPlage, plageDe, type ChoixPeriode, type Plage } from "../../lib/journees";
+import { compterPar, dansLaPlage, type Plage } from "../../lib/journees";
 import type { CompteRequerant } from "../../lib/patients";
 import { cn } from "@/lib/utils";
 import NomPro, { nomPro } from "../../components/NomPro";
 import { BoutonRapport, ouvrirCompteRendu } from "./ExpertisesJournee";
 import { CadreJournees, Choix, capitale, jour, nombre } from "./commun";
-import { Contrats, PERIODES } from "./Statistiques";
+import { Contrats } from "./Statistiques";
+import { LignePeriode, PastillesPeriode, usePeriode } from "./periode";
 
 type Vue = "contrat" | "client" | TypePersonne;
 const VUES: { cle: Vue; label: string }[] = [
@@ -22,8 +23,6 @@ const VUES: { cle: Vue; label: string }[] = [
   { cle: "requerant", label: "Par requérant" },
   { cle: "requis", label: "Par expert" },
 ];
-// « À venir » n'a pas de sens pour un compte rendu : on part des 12 derniers mois.
-const CHOIX = PERIODES.filter((p) => p.cle !== "avenir");
 
 export default function ComptesRendus() {
   return (
@@ -36,9 +35,8 @@ export default function ComptesRendus() {
 function Contenu() {
   const { extraction } = useJournees();
   const [vue, setVue] = useState<Vue>("contrat");
-  const [choix, setChoix] = useState<ChoixPeriode>("12m");
-  const [dates, setDates] = useState<Plage>({ debut: null, fin: null });
-  const plage = useMemo(() => plageDe(choix, dates), [choix, dates]);
+  // « À venir » n'a pas de sens pour un compte rendu : on part des 12 derniers mois.
+  const { choix, setChoix, dates, setDates, plage } = usePeriode("12m");
   const [client, setClient] = useState("");
   const toutes = useMemo(() => extraction?.journees ?? [], [extraction]);
   const clients = useMemo(() => compterPar(toutes, (j) => j.client).map((c) => c.cle), [toutes]);
@@ -59,39 +57,10 @@ function Contenu() {
             </button>
           ))}
         </div>
-        {CHOIX.map((p) => (
-          <button
-            key={p.cle}
-            type="button"
-            onClick={() => setChoix(p.cle)}
-            className={cn(
-              "rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
-              choix === p.cle ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
-            )}
-          >
-            {p.label}
-          </button>
-        ))}
+        <PastillesPeriode choix={choix} changer={setChoix} sansAvenir />
         <Choix valeur={client} changer={setClient} options={clients} tous="Tous les clients" />
       </div>
-      {choix === "dates" ? (
-        <div className="-mt-2 mb-5 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-          <label className="inline-flex items-center gap-2">
-            Du
-            <input type="date" value={dates.debut ?? ""} onChange={(e) => setDates((d) => ({ ...d, debut: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
-          </label>
-          <label className="inline-flex items-center gap-2">
-            au
-            <input type="date" value={dates.fin ?? ""} onChange={(e) => setDates((d) => ({ ...d, fin: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
-          </label>
-          <span>Les bornes sont incluses.</span>
-        </div>
-      ) : (
-        <p className="-mt-2 mb-5 text-[12.5px] text-muted-foreground">
-          Période : {plage.debut ? `du ${jour(plage.debut)}` : "depuis le début"}
-          {plage.fin ? ` au ${jour(plage.fin)}` : " à aujourd'hui"} · chaque rapport porte sur cette période.
-        </p>
-      )}
+      <LignePeriode choix={choix} dates={dates} changerDates={setDates} plage={plage} note="chaque rapport porte sur cette période" />
 
       {vue === "contrat" || vue === "client" ? (
         <Card className="overflow-hidden">
