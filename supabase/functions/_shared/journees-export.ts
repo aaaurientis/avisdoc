@@ -10,6 +10,7 @@
 
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
 import { cleJournee, SEUIL_AIPD } from "./fiche-logistique.ts";
+import { AUCUNE_CORRECTION, appliquerCorrections, lieuComparable, type Corrections, type LigneCorrection } from "./corrections-journees.ts";
 import { COLONNES_EXPERTISES, lignesCsv, normaliserEntete, reduireExpertises, type ChampExpertise } from "./extraction-expertises.ts";
 import { bilanPatients, parRequerant, suiviPatients, type AvisPatient, type BilanPatients } from "./bilan-patients.ts";
 
@@ -333,18 +334,41 @@ const cleExpertise = (date: string, lieu: string, numero: number | null) =>
  * `patient` : identifiant pseudonymisé du patient, à défaut le dossier (ancien format).
  * `requerant` ne quitte jamais le serveur : le bilan ne renvoie que « Requérant 1 », « Requérant 2 »…
  */
-interface AvisBrut { reco: string; delaiH: number | null; patient: string; sexe: "F" | "H" | ""; age: number | null; requerant: string }
+interface AvisBrut {
+  /** Identifiant du dossier, jour d'envoi et requis (valeur brute) : pour les corrections d'affectation. */
+  id: string;
+  jour: string;
+  requis: string;
+  reco: string;
+  delaiH: number | null;
+  patient: string;
+  sexe: "F" | "H" | "";
+  age: number | null;
+  requerant: string;
+}
 
 /** Les expertises de la dernière extraction : en journée (date|lieu|numéro) et par identifiant de dossier. */
 export interface IndexAvis {
   parCle: Map<string, AvisBrut[]>;
   /** Toutes les expertises, pour les journées historiques recomposées (envoyées hors planning). */
   parId: Map<string, AvisBrut>;
+  /** Corrections d'affectation (journees_corrections), appliquées par corrigerIndex. */
+  corrections: Corrections<AvisBrut>;
 }
+
+export type { LigneCorrection };
+
+/** L'index, corrigé par les corrections d'affectation des journées (Hub › Admin › Affectations des journées). */
+export function corrigerIndex(index: IndexAvis, lignes: LigneCorrection[]): IndexAvis {
+  return { ...index, corrections: appliquerCorrections([...index.parId.values()], lignes) };
+}
+
+/** Index vide. */
+export const indexVide = (): IndexAvis => ({ parCle: new Map(), parId: new Map(), corrections: AUCUNE_CORRECTION });
 
 export async function lireExpertisesParJournee(): Promise<IndexAvis> {
   const key = await derniereExtractionExpertises();
-  if (!key) return { parCle: new Map(), parId: new Map() };
+  if (!key) return indexVide();
   const res = await s3(`/${key.split("/").map(encodeURIComponent).join("/")}`);
   if (!res.ok) throw new Error(`S3 ${res.status} sur ${key}`);
   return indexerAvis(new Uint8Array(await res.arrayBuffer()));
@@ -355,7 +379,7 @@ export async function lireExpertisesParJournee(): Promise<IndexAvis> {
  * réduite sur les octets aux colonnes utiles, ancien comme nouveau format (mêmes colonnes que le Hub).
  */
 export function indexerAvis(octets: Uint8Array): IndexAvis {
-  const idx: IndexAvis = { parCle: new Map(), parId: new Map() };
+  const idx: IndexAvis = indexVide();
   const [entete, ...corps] = lignesCsv(reduireExpertises(octets));
   const index = new Map<ChampExpertise, number[]>();
   (entete ?? []).forEach((c, i) => {
@@ -373,6 +397,9 @@ export function indexerAvis(octets: Uint8Array): IndexAvis {
     const d = v("delaiH").replace(",", ".");
     const id = v("id");
     const avis: AvisBrut = {
+      id,
+      jour: jourDe(v("envoi")),
+      requis: v("requis"),
       reco: v("recommandation").replace(/\s+/g, " ").toLowerCase(),
       delaiH: d && Number.isFinite(Number(d)) ? Number(d) : null,
       patient: v("patientId") || `dossier:${id}`,
@@ -397,12 +424,36 @@ function ageA(naissance: string, envoi: string): number | null {
   return naissance && Number.isFinite(n) && n >= 1900 && a ? a - n : null;
 }
 
-/** Les avis d'une journée : par numéro (export) et par identifiant (journée historique). */
+/**
+ * Les avis d'une journée : par numéro (export) et par identifiant (journée historique), sauf ceux
+ * qu'une correction rattache ailleurs. Un numéro (ou une journée historique) corrigé prend les avis
+ * de sa correction à la place de ceux de l'extraction.
+ */
 function avisDe(j: JourneeClient, idx: IndexAvis): AvisBrut[] {
-  return [
-    ...j.numeros.flatMap((n) => idx.parCle.get(cleExpertise(j.date, j.lieu, n)) ?? []),
-    ...(j.expertisesIds ?? []).map((id) => idx.parId.get(id)).filter((a): a is AvisBrut => !!a),
-  ];
+  const { appliquees, reclamees } = idx.corrections;
+  const lieu = lieuComparable(j.lieu);
+  const siennes = appliquees.filter((c) => c.date === j.date && lieuComparable(c.lieu) === lieu && memeClient(c.client, j.client));
+  const numerosCorriges = new Set(siennes.map((c) => c.numero));
+  const libre = (a: AvisBrut) => !a.id || !reclamees.has(a.id);
+  const vus = new Set<AvisBrut>();
+  const out: AvisBrut[] = [];
+  const ajouter = (a: AvisBrut) => {
+    if (vus.has(a)) return;
+    vus.add(a);
+    out.push(a);
+  };
+  for (const n of j.numeros) {
+    if (numerosCorriges.has(n)) continue;
+    for (const a of idx.parCle.get(cleExpertise(j.date, j.lieu, n)) ?? []) if (libre(a)) ajouter(a);
+  }
+  if (!(j.historique && numerosCorriges.has(null))) {
+    for (const id of j.expertisesIds ?? []) {
+      const a = idx.parId.get(id);
+      if (a && libre(a)) ajouter(a);
+    }
+  }
+  for (const c of siennes) c.avis.forEach(ajouter);
+  return out;
 }
 
 /** Ligne de journees_historique (migrations 0104, 0105). */
@@ -476,7 +527,9 @@ function repartir(avis: AvisBrut[]) {
  */
 export function moyenneAvisdoc(index: IndexAvis, idsHistoriques: string[] = []): Moyenne | null {
   const historiques = [...new Set(idsHistoriques)].map((id) => index.parId.get(id)).filter((a): a is AvisBrut => !!a);
-  const r = repartir([...[...index.parCle.values()].flat(), ...historiques]);
+  // Avis en journée : export, journées historiques et rattachements par correction, chacun une fois.
+  const enJournee = new Set([...[...index.parCle.values()].flat(), ...historiques, ...index.corrections.appliquees.flatMap((c) => c.avis)]);
+  const r = repartir([...enJournee]);
   if (!r.renseignes) return null;
   const p = (n: number) => (n / r.renseignes) * 100;
   return { renseignes: r.renseignes, pConsultation: p(r.consultation), pExerese: p(r.exerese), pOrientation: p(r.consultation + r.exerese) };

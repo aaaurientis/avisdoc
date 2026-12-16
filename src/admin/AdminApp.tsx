@@ -33,6 +33,8 @@ import JourneesExpertises from "./pages/journees/Expertises";
 import JourneesCarte from "./pages/journees/Carte";
 import JourneesRisque from "./pages/journees/Risque";
 import JourneesTcd from "./pages/journees/Tcd";
+import JourneesComptesRendus from "./pages/journees/ComptesRendus";
+import AffectationsJournees from "./pages/AffectationsJournees";
 import JourneesRapport from "./pages/journees/Rapport";
 import InfirmiereFiche from "./pages/infirmieres/Fiche";
 import Settings from "./pages/Settings";
@@ -188,6 +190,7 @@ function Gate() {
           <Route path="/journees/carte" element={<Garde module="journee"><JourneesCarte /></Garde>} />
           <Route path="/journees/risque" element={<Garde module="journee"><JourneesRisque /></Garde>} />
           <Route path="/journees/tcd" element={<Garde module="journee"><JourneesTcd /></Garde>} />
+          <Route path="/journees/comptes-rendus" element={<Garde module="journee"><JourneesComptesRendus /></Garde>} />
           <Route path="/documents" element={<Garde module="documents"><Documents /></Garde>} />
           <Route path="/requerants" element={<Garde module="sante"><Infirmieres /></Garde>} />
           <Route path="/requerants/:id" element={<Garde module="sante"><InfirmiereFiche /></Garde>} />
@@ -203,6 +206,7 @@ function Gate() {
           <Route path="/parametrage-veille" element={<Garde module="admin"><VeilleSurveiller /></Garde>} />
           <Route path="/cpr" element={<Garde module="admin"><VeilleCpr /></Garde>} />
           <Route path="/typologies" element={<Garde module="admin"><TypologiesClients /></Garde>} />
+          <Route path="/affectations-journees" element={<Garde module="admin"><AffectationsJournees /></Garde>} />
           <Route path="*" element={<Accueil />} />
         </Route>
       </Routes>
