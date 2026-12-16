@@ -16,31 +16,19 @@ import {
   contrats,
   dansLaPlage,
   estPassee,
-  plageDe,
   nbJournees,
   parMois,
   preparation,
-  type ChoixPeriode,
   type JourneeDepistage,
   type Plage,
 } from "../../lib/journees";
 import { cn } from "@/lib/utils";
 import { requisMasque } from "../../lib/masquage";
+import { LignePeriode, PastillesPeriode, PERIODES, SANS_BORNE, usePeriode } from "./periode";
 import { AxeMois, CadreJournees, Choix, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro, { nomPro } from "../../components/NomPro";
 
-export const PERIODES: { cle: ChoixPeriode; label: string }[] = [
-  { cle: "avenir", label: "À venir" },
-  { cle: "30j", label: "30 jours" },
-  { cle: "90j", label: "90 jours" },
-  { cle: "12m", label: "12 mois" },
-  { cle: "annee", label: "Cette année" },
-  { cle: "anneePrecedente", label: "Année dernière" },
-  { cle: "tout", label: "Tout" },
-  { cle: "dates", label: "Dates…" },
-];
-
-const SANS_BORNE: Plage = { debut: null, fin: null };
+export { PERIODES };
 
 type Axe = "requis" | "requerant" | "lieu" | "client" | "typologie";
 const AXES: { cle: Axe; label: string }[] = [
@@ -64,9 +52,7 @@ export default function Statistiques() {
 function Contenu() {
   const { extraction } = useJournees();
   // Période : un raccourci, ou deux dates (« Dates… »). Elle s'applique aux trois parties et au rapport.
-  const [choix, setChoix] = useState<ChoixPeriode>("tout");
-  const [dates, setDates] = useState<Plage>(SANS_BORNE);
-  const plage = useMemo(() => plageDe(choix, dates), [choix, dates]);
+  const { choix, setChoix, dates, setDates, plage } = usePeriode("tout");
   const [client, setClient] = useState("");
   const [requis, setRequis] = useState("");
   const [axe, setAxe] = useState<Axe>("requis");
@@ -88,41 +74,11 @@ function Contenu() {
     <>
       {/* Un seul rang de filtres, au-dessus de tout ce qu'ils pilotent. */}
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        {PERIODES.map((p) => (
-          <button
-            key={p.cle}
-            type="button"
-            onClick={() => setChoix(p.cle)}
-            className={cn(
-              "rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
-              choix === p.cle ? "border-avisdoc-ink bg-avisdoc-ink text-white" : "border-border bg-card text-muted-foreground hover:text-avisdoc-ink",
-            )}
-          >
-            {p.label}
-          </button>
-        ))}
+        <PastillesPeriode choix={choix} changer={setChoix} />
         <Choix valeur={client} changer={setClient} options={clients} tous="Tous les clients" />
         <Choix valeur={requis} changer={setRequis} options={lesRequis} tous="Tous les requis" noms />
       </div>
-      {choix === "dates" && (
-        <div className="-mt-2 mb-5 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-          <label className="inline-flex items-center gap-2">
-            Du
-            <input type="date" value={dates.debut ?? ""} onChange={(e) => setDates((d) => ({ ...d, debut: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
-          </label>
-          <label className="inline-flex items-center gap-2">
-            au
-            <input type="date" value={dates.fin ?? ""} onChange={(e) => setDates((d) => ({ ...d, fin: e.target.value || null }))} className="rounded-full border border-border bg-card px-3 py-1.5 text-avisdoc-ink" />
-          </label>
-          <span>Les bornes sont incluses ; le rapport d'un contrat porte sur ces dates.</span>
-        </div>
-      )}
-      {choix !== "dates" && (plage.debut || plage.fin) && (
-        <p className="-mt-2 mb-5 text-[12.5px] text-muted-foreground">
-          Période : {plage.debut ? `du ${jour(plage.debut)}` : "depuis le début"}
-          {plage.fin ? ` au ${jour(plage.fin)}` : choix === "avenir" ? "" : " à aujourd'hui (et journées à venir)"} · le rapport d'un contrat porte sur cette période.
-        </p>
-      )}
+      <LignePeriode choix={choix} dates={dates} changerDates={setDates} plage={plage} journees note="le rapport d'un contrat porte sur cette période" />
 
       <Titre numero="01" titre="Journées" />
       <div className="hub-kpi-grid mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">

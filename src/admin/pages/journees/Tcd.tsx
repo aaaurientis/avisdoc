@@ -39,7 +39,9 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, Filter, GripVertical, Loader2, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { Card, PageHeader } from "../../components/ui";
 import { chargerExpertises, useExpertisesStats, useJournees } from "../../data/journeesStore";
-import { cleJournee, dansLaPeriode, MOTIF_MASQUE, type PeriodeExpertises } from "../../lib/expertises";
+import { cleJournee, MOTIF_MASQUE } from "../../lib/expertises";
+import { dansLaPlage, type ChoixPeriode, type Plage } from "../../lib/journees";
+import { LignePeriode, PastillesPeriode, PERIODES, SANS_BORNE, usePeriode } from "./periode";
 import { affichageStats } from "../../lib/masquage";
 import {
   cleCase,
@@ -65,13 +67,6 @@ import NomPro, { nomPro } from "../../components/NomPro";
 import { cn } from "@/lib/utils";
 import { boutonCls, jour, nombre } from "./commun";
 
-const PERIODES: { cle: PeriodeExpertises; label: string }[] = [
-  { cle: "12m", label: "12 mois" },
-  { cle: "24m", label: "24 mois" },
-  { cle: "annee", label: "Cette année" },
-  { cle: "tout", label: "Tout" },
-];
-
 type Zone = "champs" | "lignes" | "colonnes" | "filtres";
 const PREFIXE_FILTRE = "filtre:";
 const idZone = (z: Zone) => `zone:${z}`;
@@ -82,12 +77,14 @@ const STOCKAGE = "avisdoc.tcd-expertises";
 interface Reglages {
   config: Config;
   filtresActifs: string[];
-  periode: PeriodeExpertises;
+  periode: ChoixPeriode;
+  /** Bornes de « Dates… ». */
+  dates: Plage;
   chaleur: boolean;
 }
 
 function reglagesInitiaux(): Reglages {
-  const defaut: Reglages = { config: CONFIG_DEFAUT, filtresActifs: [], periode: "12m", chaleur: true };
+  const defaut: Reglages = { config: CONFIG_DEFAUT, filtresActifs: [], periode: "12m", dates: SANS_BORNE, chaleur: true };
   try {
     const brut = JSON.parse(localStorage.getItem(STOCKAGE) ?? "null");
     if (!brut?.config) return defaut;
@@ -104,7 +101,11 @@ function reglagesInitiaux(): Reglages {
         sousTotaux: c.sousTotaux !== false,
       },
       filtresActifs: (brut.filtresActifs ?? []).filter(connu),
-      periode: PERIODES.some((p) => p.cle === brut.periode) ? brut.periode : "12m",
+      periode: PERIODES.some((p) => p.cle === brut.periode && p.cle !== "avenir") ? brut.periode : "12m",
+      dates: {
+        debut: typeof brut.dates?.debut === "string" ? brut.dates.debut : null,
+        fin: typeof brut.dates?.fin === "string" ? brut.dates.fin : null,
+      },
       chaleur: brut.chaleur !== false,
     };
   } catch {
@@ -141,7 +142,7 @@ export default function Tcd() {
   const initiaux = useMemo(reglagesInitiaux, []);
   const [config, setConfig] = useState<Config>(initiaux.config);
   const [filtresActifs, setFiltresActifs] = useState<string[]>(initiaux.filtresActifs);
-  const [periode, setPeriode] = useState<PeriodeExpertises>(initiaux.periode);
+  const { choix: periode, setChoix: setPeriode, dates, setDates, plage } = usePeriode(initiaux.periode, initiaux.dates);
   const [chaleur, setChaleur] = useState(initiaux.chaleur);
   const [filtreOuvert, setFiltreOuvert] = useState<string | null>(null);
   const [enCours, setEnCours] = useState<string | null>(null);
@@ -193,11 +194,11 @@ export default function Tcd() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STOCKAGE, JSON.stringify({ config, filtresActifs, periode, chaleur }));
+      localStorage.setItem(STOCKAGE, JSON.stringify({ config, filtresActifs, periode, dates, chaleur }));
     } catch {
       /* stockage indisponible : la configuration n'est simplement pas retenue */
     }
-  }, [config, filtresActifs, periode, chaleur]);
+  }, [config, filtresActifs, periode, dates, chaleur]);
 
   // Client et lieu de chaque expertise faite en journée (journées historiques comprises).
   const ctx = useMemo<Contexte>(() => {
@@ -212,7 +213,7 @@ export default function Tcd() {
     return { clientDe, lieuDe };
   }, [extraction, index]);
 
-  const liste = useMemo(() => dansLaPeriode(expertises, periode), [expertises, periode]);
+  const liste = useMemo(() => dansLaPlage(expertises, plage, (e) => e.envoi), [expertises, plage]);
   const x = useMemo(() => croiser(liste, cfg, ctx), [liste, cfg, ctx]);
 
   // ── Glisser-déposer ──
@@ -338,6 +339,11 @@ export default function Tcd() {
         }
       />
 
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <PastillesPeriode choix={periode} changer={setPeriode} sansAvenir />
+      </div>
+      <LignePeriode choix={periode} dates={dates} changerDates={setDates} plage={plage} note="date d'envoi de l'avis" />
+
       <DndContext sensors={capteurs} collisionDetection={closestCenter} onDragStart={debutGlisser} onDragEnd={finGlisser} onDragCancel={() => setEnCours(null)}>
         <div className="space-y-3">
           <ZoneDepot
@@ -402,13 +408,6 @@ export default function Tcd() {
 
       {/* ── Options ── */}
       <div className="my-3 flex flex-wrap items-center gap-2 text-[12.5px]">
-        <div className="flex rounded-full border border-border bg-card p-0.5">
-          {PERIODES.map((p) => (
-            <button key={p.cle} type="button" onClick={() => setPeriode(p.cle)} className={cn("rounded-full px-3 py-1", periode === p.cle ? "bg-avisdoc-ink text-white" : "text-avisdoc-ink")}>
-              {p.label}
-            </button>
-          ))}
-        </div>
         <Bascule actif={config.sousTotaux} changer={(v) => setConfig((c) => ({ ...c, sousTotaux: v }))}>
           Sous-totaux
         </Bascule>

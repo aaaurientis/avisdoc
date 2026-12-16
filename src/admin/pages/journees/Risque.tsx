@@ -14,7 +14,8 @@ import { registreClients, registreEnCache, type RegistreClient } from "../../dat
 import { estClientDirect, secteurDuClient, SECTEURS, type Secteur } from "../../lib/secteurs";
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles } from "../../lib/expertises";
 import { affichageStats } from "../../lib/masquage";
-import { aujourdhuiISO, type JourneeDepistage } from "../../lib/journees";
+import { type JourneeDepistage } from "../../lib/journees";
+import { LignePeriode, PastillesPeriode, usePeriode } from "./periode";
 import { analyserZones, DEPARTEMENTS, type AvisZone, type Indicateur, type Modele, type ResultatZone } from "../../lib/risque";
 import { facteursPatient, REFERENCES_RISQUE } from "../../lib/patients";
 import { distancesDermato, extrapoler, indexerCommunes, type Commune, type Extrapolation } from "../../lib/extrapolation";
@@ -32,20 +33,7 @@ const INDICATEURS: { cle: Indicateur; label: string; aide: string }[] = [
   { cle: "orientation", label: "Exérèse + consultation", aide: "avis qui orientent vers un dermatologue (exérèse ou consultation)" },
 ];
 
-type Periode = "tout" | "24m" | "12m";
 type SourceAvis = "journees" | "patients";
-
-const PERIODES: { cle: Periode; label: string }[] = [
-  { cle: "tout", label: "Tout" },
-  { cle: "24m", label: "24 mois" },
-  { cle: "12m", label: "12 mois" },
-];
-
-const moisAvant = (n: number) => {
-  const d = new Date();
-  d.setMonth(d.getMonth() - n);
-  return aujourdhuiISO(d);
-};
 
 /** Couleur d'un ratio : bleu en dessous de 1, rouge au-dessus (échelle logarithmique, bornée à ×0,5 – ×2). */
 function couleurRatio(r: number): string {
@@ -70,7 +58,7 @@ function Contenu() {
   const { extraction } = useJournees();
   const { index, statut, expertises } = useExpertisesStats();
   const [indicateur, setIndicateur] = useState<Indicateur>("orientation");
-  const [periode, setPeriode] = useState<Periode>("tout");
+  const { choix, setChoix, dates, setDates, plage } = usePeriode("tout");
   // Nouveau format : profil du patient (âge, sexe, interrogatoire) et département de résidence.
   const avecProfil = useMemo(() => expertises.some((e) => e.interrogatoire), [expertises]);
   const [profil, setProfil] = useState(true);
@@ -163,9 +151,9 @@ function Contenu() {
 
   const toutes = useMemo(() => extraction?.journees ?? [], [extraction]);
   const journees = useMemo(() => {
-    const borne = periode === "tout" ? "" : moisAvant(periode === "12m" ? 12 : 24);
-    return toutes.filter((j) => j.date && j.date >= borne && (index.get(cleJournee(j))?.length ?? 0) > 0);
-  }, [toutes, index, periode]);
+    const dedans = (d: string) => (!plage.debut || d >= plage.debut) && (!plage.fin || d <= plage.fin);
+    return toutes.filter((j) => j.date && dedans(j.date) && (index.get(cleJournee(j))?.length ?? 0) > 0);
+  }, [toutes, index, plage]);
 
   // Les lieux à localiser : un par client et par lieu des journées qui ont des avis.
   const points = useMemo(() => [...new Map(journees.map((j) => [clePoint(j.lieu, j.client), { lieu: j.lieu, client: j.client }])).values()], [journees]);
@@ -210,12 +198,12 @@ function Contenu() {
   /** Tous les avis (en journée ou non), rangés par département de résidence du patient. */
   const donneesPatients = useMemo(() => {
     if (!parDepPatient) return null;
-    const borne = periode === "tout" ? "" : moisAvant(periode === "12m" ? 12 : 24);
     const avis: AvisZone[] = [];
     let sansDep = 0;
     let nonRenseignes = 0;
     for (const e of expertises) {
-      if (e.envoi.slice(0, 10) < borne) continue;
+      const envoi = e.envoi.slice(0, 10);
+      if ((plage.debut && envoi < plage.debut) || (plage.fin && envoi > plage.fin)) continue;
       const issue = issueDe(e);
       if (!issue) {
         nonRenseignes++;
@@ -234,7 +222,7 @@ function Contenu() {
       });
     }
     return { avis, sansDep, nonRenseignes };
-  }, [parDepPatient, expertises, periode, indicateur, corriger]);
+  }, [parDepPatient, expertises, plage, indicateur, corriger]);
 
   const avisRetenus = donneesPatients?.avis ?? donnees.avis;
   const analyse = useMemo(() => (avisRetenus.length ? analyserZones(avisRetenus) : null), [avisRetenus]);
@@ -277,11 +265,7 @@ function Contenu() {
           </Bouton>
         ))}
         <span className="mx-1 h-5 w-px bg-border" />
-        {PERIODES.map((p) => (
-          <Bouton key={p.cle} actif={periode === p.cle} onClick={() => setPeriode(p.cle)}>
-            {p.label}
-          </Bouton>
-        ))}
+        <PastillesPeriode choix={choix} changer={setChoix} sansAvenir />
         {avecProfil && (
           <>
             <span className="mx-1 h-5 w-px bg-border" />
@@ -307,6 +291,7 @@ function Contenu() {
           </span>
         )}
       </div>
+      <LignePeriode choix={choix} dates={dates} changerDates={setDates} plage={plage} />
 
       <Card className="mb-6 p-5 text-[13px] text-muted-foreground">
         <p>
