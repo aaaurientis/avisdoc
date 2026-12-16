@@ -1,5 +1,5 @@
 // Statistiques › Comptes rendus — tous les rapports aux couleurs AvisDoc au même endroit, sous une
-// même période (et un même client) : par client (contrats), par requérant, par expert.
+// même période (et un même client) : par contrat, par client, par requérant, par expert.
 // Chaque rapport s'ouvre dans un nouvel onglet, où sa période se règle encore (du / au).
 
 import { useEffect, useMemo, useState } from "react";
@@ -15,11 +15,12 @@ import { BoutonRapport, ouvrirCompteRendu } from "./ExpertisesJournee";
 import { CadreJournees, Choix, capitale, jour, nombre } from "./commun";
 import { Contrats, PERIODES } from "./Statistiques";
 
-type Vue = "client" | TypePersonne;
+type Vue = "contrat" | "client" | TypePersonne;
 const VUES: { cle: Vue; label: string }[] = [
-  { cle: "client", label: "Clients" },
-  { cle: "requerant", label: "Requérants" },
-  { cle: "requis", label: "Experts" },
+  { cle: "contrat", label: "Par contrat" },
+  { cle: "client", label: "Par client" },
+  { cle: "requerant", label: "Par requérant" },
+  { cle: "requis", label: "Par expert" },
 ];
 // « À venir » n'a pas de sens pour un compte rendu : on part des 12 derniers mois.
 const CHOIX = PERIODES.filter((p) => p.cle !== "avenir");
@@ -34,7 +35,7 @@ export default function ComptesRendus() {
 
 function Contenu() {
   const { extraction } = useJournees();
-  const [vue, setVue] = useState<Vue>("client");
+  const [vue, setVue] = useState<Vue>("contrat");
   const [choix, setChoix] = useState<ChoixPeriode>("12m");
   const [dates, setDates] = useState<Plage>({ debut: null, fin: null });
   const plage = useMemo(() => plageDe(choix, dates), [choix, dates]);
@@ -92,13 +93,15 @@ function Contenu() {
         </p>
       )}
 
-      {vue === "client" ? (
+      {vue === "contrat" || vue === "client" ? (
         <Card className="overflow-hidden">
           <div className="border-b border-border px-5 py-3.5">
-            <SectionLabel>Par client</SectionLabel>
-            <p className="mt-1 text-[12.5px] text-muted-foreground">Bilan des journées de dépistage d'un contrat ou de tous les contrats d'un client.</p>
+            <SectionLabel>{vue === "contrat" ? "Par contrat" : "Par client"}</SectionLabel>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">
+              {vue === "contrat" ? "Bilan des journées de dépistage de chaque contrat (devis)." : "Bilan des journées de dépistage de tous les contrats de chaque client."}
+            </p>
           </div>
-          {journees.length ? <Contrats journees={journees} plage={plage} /> : <p className="px-5 py-4 text-[13px] text-muted-foreground">Aucune journée sur ces filtres.</p>}
+          {journees.length ? <Contrats journees={journees} plage={plage} vue={vue} /> : <p className="px-5 py-4 text-[13px] text-muted-foreground">Aucune journée sur ces filtres.</p>}
         </Card>
       ) : (
         <ListePersonnes key={vue} type={vue} plage={plage} client={client} />
