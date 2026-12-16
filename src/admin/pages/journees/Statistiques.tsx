@@ -172,6 +172,7 @@ function Contenu() {
               </div>
               <Repartition journees={journees} axe={axe} />
             </Card>
+            <ParTypologie journees={journees} />
           </div>
         </>
       )}
@@ -413,6 +414,68 @@ export function Contrats({ journees, plage, vue: vueImposee }: { journees: Journ
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * Les journées par typologie de client (Admin › Typologies clients) : clients, journées (jours
+ * regroupés comptés une fois), passées, à venir et avis rendus. Sans typologie : « Règle par défaut ».
+ */
+function ParTypologie({ journees }: { journees: JourneeDepistage[] }) {
+  const { typologieDe } = useRegles();
+  const { index, statut } = useExpertisesStats();
+  const auj = aujourdhuiISO();
+  const lignes = useMemo(() => {
+    const m = new Map<string, JourneeDepistage[]>();
+    for (const j of journees) {
+      const t = typologieDe(j.client)?.nom ?? "Règle par défaut";
+      m.set(t, [...(m.get(t) ?? []), j]);
+    }
+    return [...m].map(([typologie, js]) => ({
+      typologie,
+      clients: new Set(js.map((j) => j.client)).size,
+      journees: nbJournees(js),
+      passees: nbJournees(js.filter((j) => estPassee(j, auj))),
+      aVenir: nbJournees(js.filter((j) => !estPassee(j, auj))),
+      avis: js.reduce((s, j) => s + (index.get(cleJournee(j))?.length ?? 0), 0),
+    })).sort((a, b) => b.journees - a.journees || a.typologie.localeCompare(b.typologie));
+  }, [journees, typologieDe, index, auj]);
+  const total = nbJournees(journees);
+  return (
+    <Card className="overflow-hidden">
+      <div className="px-[22px] pt-[22px]">
+        <h2 className="font-display text-lg font-semibold text-avisdoc-ink">Par typologie de client</h2>
+        <p className="mb-3 text-[12.5px] text-muted-foreground">Typologies d'Admin › Typologies clients ; les jours regroupés comptent pour une journée.</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-[13px]">
+          <thead>
+            <tr className="text-[11.5px] text-muted-foreground">
+              <th className="px-[22px] py-2 font-semibold">Typologie</th>
+              <th className="px-2 py-2 text-right font-semibold">Clients</th>
+              <th className="px-2 py-2 text-right font-semibold">Journées</th>
+              <th className="px-2 py-2 text-right font-semibold">Passées</th>
+              <th className="px-2 py-2 text-right font-semibold">À venir</th>
+              <th className="px-[22px] py-2 text-right font-semibold">Avis</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map((l) => (
+              <tr key={l.typologie} className="border-t border-border">
+                <td className="px-[22px] py-2 font-semibold text-avisdoc-ink">{l.typologie}</td>
+                <td className="px-2 py-2 text-right text-avisdoc-ink">{nombre(l.clients)}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-right text-avisdoc-ink">
+                  {nombre(l.journees)} <span className="text-muted-foreground">· {pct(l.journees, total)} %</span>
+                </td>
+                <td className="px-2 py-2 text-right text-avisdoc-ink">{nombre(l.passees)}</td>
+                <td className="px-2 py-2 text-right text-avisdoc-ink">{nombre(l.aVenir)}</td>
+                <td className="px-[22px] py-2 text-right text-avisdoc-ink">{statut === "pret" ? nombre(l.avis) : "…"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
