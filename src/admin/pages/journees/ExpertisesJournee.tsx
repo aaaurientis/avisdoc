@@ -39,6 +39,16 @@ export function ouvrirRapport(
   window.open(`${window.location.pathname}#/journees/rapport?${p}`, "_blank", "noopener");
 }
 
+/** Compte rendu d'un requérant ou d'un expert, sur une période (et pour un client, s'il est choisi). Nouvel onglet. */
+export function ouvrirCompteRendu(type: "requerant" | "requis", cle: string, plage?: { debut: string | null; fin: string | null }, client?: string) {
+  const p = new URLSearchParams();
+  p.set(type, cle);
+  if (plage?.debut) p.set("du", plage.debut);
+  if (plage?.fin) p.set("au", plage.fin);
+  if (client) p.set("client", client);
+  window.open(`${window.location.pathname}#/journees/rapport?${p}`, "_blank", "noopener");
+}
+
 export function BoutonRapport({ nbAvis, onClick, libelle = "Rapport client" }: { nbAvis: number; onClick: () => void; libelle?: string }) {
   const possible = rapportPossible(nbAvis);
   return (

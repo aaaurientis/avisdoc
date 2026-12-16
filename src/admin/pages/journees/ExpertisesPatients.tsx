@@ -8,7 +8,7 @@ import NomPro from "../../components/NomPro";
 import { enJournee, MOTIF_MASQUE, resultatsVisibles, SEUIL_AIPD, type Expertise } from "../../lib/expertises";
 import { pourResultats } from "../../lib/masquage";
 import { diagnostics, dossiersMultiples, expressionsFrequentes, horsJournee, lesionsCitees, parRequerant, photos, profilPatients, type CompteRequerant, type Profil } from "../../lib/patients";
-import { reqRepo } from "../../req/reqRepo";
+import { comptesRequerants } from "../../data/comptesRequerants";
 import { Barres } from "./Expertises";
 import { jour, nombre, pct } from "./commun";
 
@@ -178,19 +178,6 @@ export function CarteReponses({ liste }: { liste: Expertise[] }) {
       )}
     </Card>
   );
-}
-
-let comptesEnCache: Promise<Map<string, CompteRequerant>> | null = null;
-/** Comptes requerants.avisdoc.fr, par e-mail (vide si la liste n'est pas lisible). */
-function comptesRequerants(): Promise<Map<string, CompteRequerant>> {
-  comptesEnCache ??= reqRepo
-    .list()
-    .then((l) => new Map(l.filter((r) => r.email).map((r) => [r.email.trim().toLowerCase(), { id: r.id, nom: `${r.prenom} ${r.nom}`.trim() }])))
-    .catch(() => {
-      comptesEnCache = null;
-      return new Map();
-    });
-  return comptesEnCache;
 }
 
 /** Avis par requérant, relié à son compte requerants.avisdoc.fr. */
