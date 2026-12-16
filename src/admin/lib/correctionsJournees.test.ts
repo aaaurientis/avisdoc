@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleJournee, enJournee, parJournee, type Expertise } from "./expertises";
 import type { JourneeDepistage } from "./journees";
-import { appliquerCorrections, expertisesDeLaCorrection, marquerCorrigees, propositions, type CorrectionJournee } from "./correctionsJournees";
+import { appliquerCorrections, cleRequis, expertisesDeLaCorrection, marquerCorrigees, propositions, type CorrectionJournee } from "./correctionsJournees";
 
 const exp = (id: string, p: Partial<Expertise> = {}): Expertise => ({
   id, envoi: "2026-05-20 10:00", affectation: "", reponse: "", delaiH: null, requerant: "", profession: "", requis: "",
@@ -29,6 +29,13 @@ describe("corrections d'affectation", () => {
     expect(expertisesDeLaCorrection(correction(), liste).map((e) => e.id)).toEqual(["a", "b"]);
     expect(expertisesDeLaCorrection(correction({ requis: [] }), liste).map((e) => e.id)).toEqual(["a", "b", "c"]);
     expect(expertisesDeLaCorrection(correction({ requerants: [] }), liste)).toEqual([]);
+  });
+  it("nouveau format : l'expert est désigné par son e-mail, comme côté serveur", () => {
+    const f = exp("f", { requerant: "alice@ex.fr", requis: "Dr Paul", requisEmail: "paul@derm.fr" });
+    expect(cleRequis(f)).toBe("paul@derm.fr");
+    expect(expertisesDeLaCorrection(correction({ requis: ["paul@derm.fr"] }), [...liste, f]).map((e) => e.id)).toEqual(["f"]);
+    // Correction enregistrée avec le nom : toujours comprise.
+    expect(expertisesDeLaCorrection(correction(), [f]).map((e) => e.id)).toEqual(["f"]);
   });
   it("l'emporte sur l'export : l'expertise quitte l'autre journée", () => {
     const { index, corrigees } = appliquerCorrections(parJournee(liste), liste, [jA, jB], [correction()]);

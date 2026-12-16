@@ -12,7 +12,7 @@ import { useAuth } from "../auth/AuthContext";
 import { annulerCorrection, corrigerJournee, useCorrections, useExpertises } from "../data/journeesStore";
 import { comptesRequerants } from "../data/comptesRequerants";
 import { cleJournee, nomDeEmail, type Expertise } from "../lib/expertises";
-import { cleP, expertisesDeLaCorrection } from "../lib/correctionsJournees";
+import { cleP, cleRequis, expertisesDeLaCorrection } from "../lib/correctionsJournees";
 import { departementDe } from "../lib/typologies";
 import type { JourneeDepistage } from "../lib/journees";
 import type { CompteRequerant } from "../lib/patients";
@@ -30,11 +30,11 @@ interface Choix {
 }
 
 /** Les personnes des expertises envoyées ce jour-là, les plus actives d'abord. */
-function choixDe(liste: Expertise[], champ: (e: Expertise) => string, dep: string | null): Choix[] {
+function choixDe(liste: Expertise[], champ: (e: Expertise) => string, dep: string | null, cleDe: (e: Expertise) => string = champ): Choix[] {
   const m = new Map<string, Choix>();
   for (const e of liste) {
     const nom = champ(e).trim();
-    const cle = cleP(nom);
+    const cle = cleP(cleDe(e));
     if (!cle) continue;
     const c = m.get(cle) ?? { cle, nom, n: 0, dansDep: 0 };
     c.n++;
@@ -72,8 +72,17 @@ export default function CorrectionJourneeModal({
   const [requerants, setRequerants] = useState<Set<string>>(
     () => new Set(existante?.requerants ?? initiale?.requerants ?? [...new Set(actuelles.map((e) => cleP(e.requerant)).filter(Boolean))]),
   );
+  // Correction enregistrée avec des noms d'experts (avant les e-mails) : ramenée aux clés actuelles.
   const [requis, setRequis] = useState<Set<string>>(
-    () => new Set(existante?.requis ?? initiale?.requis ?? [...new Set(actuelles.map((e) => cleP(e.requis)).filter(Boolean))]),
+    () =>
+      new Set(
+        (existante?.requis ?? initiale?.requis ?? actuelles.map(cleRequis))
+          .map((r) => {
+            const e = duJour.find((x) => cleP(x.requis) === cleP(r));
+            return e ? cleRequis(e) : cleP(r);
+          })
+          .filter(Boolean),
+      ),
   );
   const [note, setNote] = useState(existante?.note ?? "");
   const [occupe, setOccupe] = useState(false);
@@ -81,7 +90,7 @@ export default function CorrectionJourneeModal({
   const listeRequerants = useMemo(() => choixDe(duJour, (e) => e.requerant, dep), [duJour, dep]);
   // Experts : ceux des requérants choisis ce jour-là (tous si aucun requérant n'est choisi).
   const listeRequis = useMemo(
-    () => choixDe(requerants.size ? duJour.filter((e) => requerants.has(cleP(e.requerant))) : duJour, (e) => e.requis, dep),
+    () => choixDe(requerants.size ? duJour.filter((e) => requerants.has(cleP(e.requerant))) : duJour, (e) => e.requis, dep, cleRequis),
     [duJour, requerants, dep],
   );
   const apercu = useMemo(() => expertisesDeLaCorrection({ date: j.date, requerants: [...requerants], requis: [...requis] }, expertises), [j.date, requerants, requis, expertises]);

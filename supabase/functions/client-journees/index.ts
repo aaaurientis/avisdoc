@@ -14,8 +14,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  bilanPeriode, journeesHistoriquesClient, lireExpertisesParJournee, lireJourneesClient, moyenneAvisdoc, s3Configure, statsJournee,
-  type IndexAvis, type JourneeClient, type LigneHistorique,
+  bilanPeriode, corrigerIndex, indexVide, journeesHistoriquesClient, lireExpertisesParJournee, lireJourneesClient, moyenneAvisdoc, s3Configure, statsJournee,
+  type IndexAvis, type JourneeClient, type LigneCorrection, type LigneHistorique,
 } from "../_shared/journees-export.ts";
 import { champsFiges, nettoyerFiche, type Fiche } from "../_shared/fiche-logistique.ts";
 
@@ -82,6 +82,16 @@ serve(async (req) => {
     journees = [...journees, ...journeesHistoriquesClient(historique, client.company ?? "", journees)].sort((a, b) => a.date.localeCompare(b.date));
     const idsHistoriques = historique.flatMap((l) => l.expertises_ids ?? []);
 
+    // Corrections d'affectation des journées (Hub › Admin) : elles priment sur l'extraction.
+    // Table absente ou migration 0109 pas jouée : on continue sans elles.
+    let corrections: LigneCorrection[] = [];
+    {
+      const { data, error } = await admin.from("journees_corrections").select("journee_cle, date, client, lieu, requerants, requis, updated_at");
+      if (error) console.warn("journees_corrections :", error.message);
+      else corrections = (data ?? []) as LigneCorrection[];
+    }
+    const lireIndex = async () => corrigerIndex(await lireExpertisesParJournee(), corrections);
+
     if (body.action === "liste") {
       const cles = journees.map((j) => j.cle);
       const { data: fiches } = cles.length
@@ -89,12 +99,12 @@ serve(async (req) => {
         : { data: [] as any[] };
       const ficheDe = new Map((fiches ?? []).map((f: any) => [f.cle, f]));
       const passees = journees.some((j) => j.date < today);
-      let index: IndexAvis = { parCle: new Map(), parId: new Map() };
+      let index: IndexAvis = indexVide();
       let moyenne: ReturnType<typeof moyenneAvisdoc> = null;
       let erreurStats: string | undefined;
       if (passees) {
         try {
-          index = await lireExpertisesParJournee();
+          index = await lireIndex();
           moyenne = moyenneAvisdoc(index, idsHistoriques);
         } catch (e) {
           console.error(e);
@@ -127,7 +137,7 @@ serve(async (req) => {
       const jour = /^\d{4}-\d{2}-\d{2}$/;
       const du = jour.test(String(body.du ?? "")) ? String(body.du) : "";
       const au = jour.test(String(body.au ?? "")) ? String(body.au) : "";
-      const index = await lireExpertisesParJournee();
+      const index = await lireIndex();
       const bilan = bilanPeriode(journees.filter((j) => j.date < today), index, du, au);
       return json({ client: client.company, bilan, moyenne: moyenneAvisdoc(index, idsHistoriques) });
     }

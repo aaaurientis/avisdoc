@@ -19,7 +19,7 @@ export interface CorrectionJournee {
   lieu: string;
   /** Clés des requérants (e-mail ou nom, en minuscules), comme dans l'extraction des expertises. */
   requerants: string[];
-  /** Clés des experts (requis), en minuscules. */
+  /** Clés des experts (requis) : e-mail du requis (nouveau format), sinon son nom, en minuscules. */
   requis: string[];
   note?: string | null;
   modifie_par?: string | null;
@@ -29,13 +29,18 @@ export interface CorrectionJournee {
 /** Clé d'une personne : sans casse ni espaces autour. */
 export const cleP = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 const jourEnvoi = (e: Expertise) => e.envoi.slice(0, 10);
+/**
+ * Clé d'un expert : son e-mail quand l'extraction le donne (nouveau format), sinon son nom. C'est la
+ * valeur brute de l'extraction : le serveur (rapports de l'espace client) applique la même règle.
+ */
+export const cleRequis = (e: Pick<Expertise, "requis" | "requisEmail">) => cleP(e.requisEmail || e.requis);
 
 /** Les expertises que désigne une correction (requérant choisi + jour + expert choisi). */
 export function expertisesDeLaCorrection(c: Pick<CorrectionJournee, "date" | "requerants" | "requis">, expertises: Expertise[]): Expertise[] {
   const req = new Set(c.requerants.map(cleP));
   const exp = new Set(c.requis.map(cleP));
   if (!req.size) return [];
-  return expertises.filter((e) => jourEnvoi(e) === c.date && req.has(cleP(e.requerant)) && (!exp.size || exp.has(cleP(e.requis))));
+  return expertises.filter((e) => jourEnvoi(e) === c.date && req.has(cleP(e.requerant)) && (!exp.size || exp.has(cleRequis(e)) || exp.has(cleP(e.requis))));
 }
 
 /**
@@ -145,7 +150,7 @@ export function propositions(
   for (const j of candidates) {
     const d = departementDe(j.lieu);
     const liste = (libres.get(j.date) ?? []).filter((e) => !d || !e.departementPatient || dep(e.departementPatient) === dep(d));
-    const parReq = grouper(liste, (e) => e.requerant).filter((p) => p.expertises >= MIN_PAR_REQUERANT);
+    const parReq = grouper(liste, (e) => e.requerant, (e) => e.requerant).filter((p) => p.expertises >= MIN_PAR_REQUERANT);
     const retenus = new Set(parReq.map((p) => p.cle));
     const rattachees = liste.filter((e) => retenus.has(cleP(e.requerant)));
     if (rattachees.length < MIN_PROPOSITION) continue;
@@ -153,7 +158,7 @@ export function propositions(
       j,
       departement: d,
       requerants: parReq,
-      requis: grouper(rattachees, (e) => e.requis),
+      requis: grouper(rattachees, (e) => e.requis, cleRequis),
       expertises: rattachees,
       concurrentes: (parJourDep.get(`${j.date}|${dep(d)}`) ?? 1) - 1,
     });
@@ -161,11 +166,11 @@ export function propositions(
   return out.sort((a, b) => b.expertises.length - a.expertises.length || b.j.date.localeCompare(a.j.date));
 }
 
-function grouper(liste: Expertise[], champ: (e: Expertise) => string): PersonneProposee[] {
+function grouper(liste: Expertise[], champ: (e: Expertise) => string, cleDe: (e: Expertise) => string): PersonneProposee[] {
   const m = new Map<string, PersonneProposee>();
   for (const e of liste) {
     const nom = champ(e).trim();
-    const cle = cleP(nom);
+    const cle = cleP(cleDe(e));
     if (!cle) continue;
     const p = m.get(cle) ?? { cle, nom, expertises: 0 };
     p.expertises++;
