@@ -1,8 +1,9 @@
 // Éléments partagés par les pages Journée (Statistiques, Calendrier) et l'encart du tableau de bord.
 import { useState, type ReactNode } from "react";
-import { Car, Check, ChevronRight, ClipboardList, Download, Loader2, RefreshCw } from "lucide-react";
+import { Car, Check, ChevronRight, ClipboardList, Download, Loader2, RefreshCw, Wand2 } from "lucide-react";
 import { Card, Modal, PageHeader } from "../../components/ui";
-import { chargerJournees, choisirExtraction, useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
+import { chargerJournees, choisirExtraction, useCorrections, useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
+import CorrectionJourneeModal from "../../components/CorrectionJourneeModal";
 import { useAuth } from "../../auth/AuthContext";
 import { dateDuFichier, telechargerExtraction } from "../../data/journeesRepo";
 import { aujourdhuiISO, blocsJournees, datesRegroupement, estPassee, etatDe, manques, type JourneeDepistage } from "../../lib/journees";
@@ -242,7 +243,10 @@ export function LigneJournee({
           <BlocFicheLogistique j={j} fiche={fiche} />
           <DermatosProches j={j} adresse={String(fiche?.adresse || j.lieu || "")} />
           <div className="col-span-full mt-2 border-t border-border pt-3">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Expertises de la journée</div>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">Expertises de la journée</span>
+              <BoutonCorriger j={j} />
+            </div>
             <ExpertisesJournee j={j} />
           </div>
         </div>
@@ -252,6 +256,28 @@ export function LigneJournee({
 }
 
 const oui = (v: boolean) => (v ? "oui" : "non");
+
+/** « Corriger l'affectation » (droit Admin) : requérants et experts de la journée, expertises rattachées en conséquence. */
+function BoutonCorriger({ j }: { j: JourneeDepistage }) {
+  const { peut } = useAuth();
+  const corrections = useCorrections();
+  const [ouvert, setOuvert] = useState(false);
+  if (!peut("admin") || !j.date || j.date >= aujourdhuiISO()) return null;
+  const corrigee = corrections.some((c) => c.journee_cle === cleJournee(j));
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOuvert(true)}
+        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-semibold text-avisdoc-ink hover:border-avisdoc-ink"
+        title="Choisir les requérants et les experts de la journée : ses expertises lui sont rattachées"
+      >
+        <Wand2 className="size-3.5" /> {corrigee ? "Affectation corrigée · modifier" : "Corriger l'affectation"}
+      </button>
+      {ouvert && <CorrectionJourneeModal j={j} onClose={() => setOuvert(false)} />}
+    </>
+  );
+}
 
 /** Fiche logistique de la journée (remplie par le client sur client.avisdoc.fr, complétée ici). */
 function BlocFicheLogistique({ j, fiche }: { j: JourneeDepistage; fiche: Fiche | null }) {

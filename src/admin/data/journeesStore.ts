@@ -13,6 +13,8 @@ import { rapprocher, reglesDe, typologieDuClient, type Affectation, type Rapproc
 import { ErreurJournees, listerExpertises, listerExtractions, listerHistorique, lireExtractionS3, type Source } from "./journeesRepo";
 import { indexerHistorique, lireExpertises, marquerHistorique, nommerRequis, parJournee, recomposerHistorique, type Expertise, type Recomposition } from "../lib/expertises";
 import { listerAffectations, listerTypologies } from "./typologiesRepo";
+import { enregistrerCorrection, listerCorrections, supprimerCorrection } from "./correctionsRepo";
+import { appliquerCorrections, marquerCorrigees, type CorrectionJournee } from "../lib/correctionsJournees";
 
 export interface EtatJournees {
   statut: "initial" | "chargement" | "pret";
@@ -47,8 +49,7 @@ function changer(p: Partial<EtatJournees>) {
     etat.extraction = ex ? { ...ex, journees: ajouterHistorique(ex.journees, etat.historique) } : null;
     // Les expertises des journées historiques suivent les journées affichées.
     if (etatExp.expertises.length) {
-      const expertises = nommerRequis(marquerHistorique(etatExp.expertises, idsHistoriques()), etat.extraction?.journees ?? []);
-      etatExp = { ...etatExp, expertises, index: indexer(expertises) };
+      etatExp = { ...etatExp, ...preparer(etatExp.expertises) };
       abonnesExp.forEach((f) => f());
     }
   }
@@ -200,17 +201,71 @@ function indexer(expertises: Expertise[]): Map<string, Expertise[]> {
   return indexerHistorique(parJournee(expertises), expertises, etat.extraction?.journees ?? []);
 }
 
+/**
+ * Les expertises prêtes à l'affichage et leur index par journée : journées historiques marquées,
+ * requis nommés, puis corrections d'affectation appliquées (elles l'emportent sur l'export).
+ */
+function preparer(lues: Expertise[]): { expertises: Expertise[]; index: Map<string, Expertise[]> } {
+  const journees = etat.extraction?.journees ?? [];
+  const base = nommerRequis(marquerHistorique(lues, idsHistoriques()), journees);
+  const { corrigees } = appliquerCorrections(indexer(base), base, journees, corrections);
+  const expertises = marquerCorrigees(base, corrigees);
+  return { expertises, index: appliquerCorrections(indexer(expertises), expertises, journees, corrections).index };
+}
+
 function appliquer(source: Source) {
   const lues = lireExpertises(source.texte);
-  const expertises = nommerRequis(marquerHistorique(lues.expertises, idsHistoriques()), etat.extraction?.journees ?? []);
   const { colonnesManquantes } = lues;
-  changerExp({ source, expertises, colonnesManquantes, index: indexer(expertises), info: null });
+  changerExp({ source, ...preparer(lues.expertises), colonnesManquantes, info: null });
   recomposer();
+}
+
+// ── Corrections d'affectation des journées ───────────────────────────────────
+
+let corrections: CorrectionJournee[] = [];
+const abonnesCorr = new Set<() => void>();
+let correctionsLues: Promise<void> | null = null;
+
+/** Applique les corrections à jour : index et expertises recalculés, écrans prévenus. */
+function changerCorrections(liste: CorrectionJournee[]) {
+  corrections = liste;
+  if (etatExp.expertises.length) changerExp(preparer(etatExp.expertises));
+  abonnesCorr.forEach((f) => f());
+}
+
+function lireCorrections(): Promise<void> {
+  correctionsLues ??= listerCorrections().then(changerCorrections);
+  return correctionsLues;
+}
+
+/** Les corrections enregistrées (lues à la première demande). */
+export function useCorrections(): CorrectionJournee[] {
+  return useSyncExternalStore(
+    (f) => {
+      abonnesCorr.add(f);
+      void lireCorrections();
+      return () => abonnesCorr.delete(f);
+    },
+    () => corrections,
+  );
+}
+
+/** Enregistre la correction d'une journée et l'applique aussitôt. */
+export async function corrigerJournee(c: CorrectionJournee): Promise<void> {
+  const n = await enregistrerCorrection(c);
+  changerCorrections([n, ...corrections.filter((x) => x.journee_cle !== c.journee_cle)]);
+}
+
+/** Retire la correction d'une journée : elle reprend les expertises de l'extraction. */
+export async function annulerCorrection(journeeCle: string): Promise<void> {
+  await supprimerCorrection(journeeCle);
+  changerCorrections(corrections.filter((x) => x.journee_cle !== journeeCle));
 }
 
 export async function chargerExpertises(): Promise<void> {
   changerExp({ statut: "chargement" });
   void lireHistorique();
+  void lireCorrections();
   try {
     const liste = await listerExpertises();
     changerExp({ fichiers: liste.fichiers });

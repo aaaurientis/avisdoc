@@ -48,6 +48,8 @@ export interface Expertise {
   interrogatoire?: Interrogatoire;
   /** Rattachée à une journée historique (recomposée : envoyée hors planning avant la plateforme). */
   historique?: boolean;
+  /** Rattachée à une journée par une correction d'affectation (Admin › Affectations des journées). */
+  corrige?: boolean;
 }
 
 const normaliser = normaliserEntete;
@@ -222,8 +224,8 @@ export function nommerRequis(expertises: Expertise[], journees: JourneeDepistage
 
 /** Dans l'export, avec sa journée (date d'événement + numéro). */
 const dansExport = (e: Expertise) => !!e.date && e.numero !== null;
-/** Avis rendu en journée : journée de l'export, ou journée historique recomposée. */
-export const enJournee = (e: Expertise) => dansExport(e) || !!e.historique;
+/** Avis rendu en journée : journée de l'export, journée historique recomposée, ou rattaché par correction. */
+export const enJournee = (e: Expertise) => dansExport(e) || !!e.historique || !!e.corrige;
 
 const cle = (date: string, lieu: string, numero: number | null) => `${date}|${normaliser(lieu)}|${numero ?? ""}`;
 export const cleJournee = (j: JourneeDepistage) =>

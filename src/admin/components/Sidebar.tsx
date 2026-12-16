@@ -53,6 +53,7 @@ import {
   Table2,
   HeartPulse,
   UserSearch,
+  Wand2,
 } from "lucide-react";
 import AvisdocLogo from "@/components/AvisdocLogo";
 import { cn } from "@/lib/utils";
@@ -174,6 +175,7 @@ const MENU: Entree[] = [
   { module: "admin", label: "Admin", icon: Settings, enfants: [
     { to: "/settings", label: "Réglages", icon: SlidersHorizontal },
     { to: "/typologies", label: "Typologies clients", icon: Tags },
+    { to: "/affectations-journees", label: "Affectations des journées", icon: Wand2 },
     { to: "/parametrage-veille", label: "Paramétrage veille", icon: Radar },
     { to: "/cpr", label: "CPR veille", icon: Calculator },
     { to: "/droits", label: "Droits d'accès", icon: KeyRound },
