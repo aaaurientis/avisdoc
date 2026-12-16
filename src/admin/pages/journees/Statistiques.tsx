@@ -262,8 +262,10 @@ function PreparationCarte({ journees }: { journees: JourneeDepistage[] }) {
   );
 }
 
-export function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Plage }) {
-  const [vue, setVue] = useState<"contrat" | "client">("contrat");
+/** `vue` donnée : la bascule « Par contrat / Par client » est tenue par la page (Comptes rendus). */
+export function Contrats({ journees, plage, vue: vueImposee }: { journees: JourneeDepistage[]; plage: Plage; vue?: "contrat" | "client" }) {
+  const [vueLocale, setVue] = useState<"contrat" | "client">("contrat");
+  const vue = vueImposee ?? vueLocale;
   const parContrat = useMemo(() => contrats(journees), [journees]);
   const { typologieDe, rapprochementDe } = useRegles();
   const { index, statut, expertises } = useExpertisesStats();
@@ -320,7 +322,7 @@ export function Contrats({ journees, plage }: { journees: JourneeDepistage[]; pl
 
   return (
     <div className="overflow-x-auto">
-      <div className="flex justify-end px-5 pt-3">
+      {!vueImposee && <div className="flex justify-end px-5 pt-3">
         <div className="flex gap-0.5 rounded-full border border-border bg-card p-0.5 text-[12px] font-semibold">
           {(["contrat", "client"] as const).map((v) => (
             <button key={v} type="button" onClick={() => setVue(v)}
@@ -329,7 +331,7 @@ export function Contrats({ journees, plage }: { journees: JourneeDepistage[]; pl
             </button>
           ))}
         </div>
-      </div>
+      </div>}
       <table className="w-full min-w-[1000px] text-left text-[13px]">
         <thead>
           <tr className="text-[11.5px] text-muted-foreground">
