@@ -162,6 +162,7 @@ const MENU: Entree[] = [
     { to: "/journees/expertises", label: "Expertises", icon: ClipboardList },
     { to: "/journees/risque", label: "Zones à risque", icon: Flame },
     { to: "/journees/tcd", label: "Tableau croisé", icon: Table2 },
+    { to: "/journees/comptes-rendus", label: "Comptes rendus", icon: FileText },
   ] },
   { module: "clients", label: "Clients", icon: Briefcase, enfants: [
     { to: "/espace-clients", label: "Espaces clients", icon: Globe },

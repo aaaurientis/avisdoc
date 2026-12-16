@@ -3,15 +3,12 @@
 // 2. Expertises : l'essentiel des avis (détail sur la page Expertises) ;
 // 3. Journées et expertises : avis rendus en journée, journées sans avis, consultation en / hors journée.
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, SectionLabel } from "../../components/ui";
 import { useExpertisesStats, useJournees, useRegles } from "../../data/journeesStore";
 import { cleJournee, issueDe, MASQUE, MOTIF_MASQUE, resultatsVisibles, type Expertise } from "../../lib/expertises";
 import { avecPatients, nombrePatients } from "../../lib/patients";
-import { BoutonRapport, ouvrirCompteRendu, ouvrirRapport } from "./ExpertisesJournee";
-import { journeeDesAvis, LIBELLES_PERSONNE, personnes, type TypePersonne } from "../../lib/comptesRendus";
-import { comptesRequerants } from "../../data/comptesRequerants";
-import type { CompteRequerant } from "../../lib/patients";
+import { BoutonRapport, ouvrirRapport } from "./ExpertisesJournee";
 import { PartieExpertises, PartieLien, Titre } from "./VueGlobaleParties";
 import {
   aujourdhuiISO,
@@ -32,7 +29,7 @@ import { requisMasque } from "../../lib/masquage";
 import { AxeMois, CadreJournees, Choix, capitale, jour, nombre, pct, selectCls } from "./commun";
 import NomPro, { nomPro } from "../../components/NomPro";
 
-const PERIODES: { cle: ChoixPeriode; label: string }[] = [
+export const PERIODES: { cle: ChoixPeriode; label: string }[] = [
   { cle: "avenir", label: "À venir" },
   { cle: "30j", label: "30 jours" },
   { cle: "90j", label: "90 jours" },
@@ -182,7 +179,6 @@ function Contenu() {
       {/* « À venir » ne concerne que les journées : les avis sont pris sur toute l'extraction. */}
       <PartieExpertises plage={choix === "avenir" ? SANS_BORNE : plage} client={client} requis={requis} journees={journees} />
       <PartieLien plage={choix === "avenir" ? SANS_BORNE : plage} client={client} requis={requis} journees={journees} />
-      <ComptesRendus plage={choix === "avenir" ? SANS_BORNE : plage} client={client} />
     </>
   );
 }
@@ -266,7 +262,7 @@ function PreparationCarte({ journees }: { journees: JourneeDepistage[] }) {
   );
 }
 
-function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Plage }) {
+export function Contrats({ journees, plage }: { journees: JourneeDepistage[]; plage: Plage }) {
   const [vue, setVue] = useState<"contrat" | "client">("contrat");
   const parContrat = useMemo(() => contrats(journees), [journees]);
   const { typologieDe, rapprochementDe } = useRegles();
@@ -445,116 +441,5 @@ function Repartition({ journees, axe }: { journees: JourneeDepistage[]; axe: Axe
         </div>
       ))}
     </div>
-  );
-}
-
-/**
- * Comptes rendus individuels : un requérant ou un expert, sur la période (et le client) choisis en
- * haut de page — comme le rapport d'un contrat. Le compte rendu s'ouvre dans un nouvel onglet, où la
- * période se règle encore.
- */
-function ComptesRendus({ plage, client }: { plage: Plage; client: string }) {
-  const { extraction } = useJournees();
-  const { expertises, index, statut } = useExpertisesStats();
-  const [type, setType] = useState<TypePersonne>("requerant");
-  const [recherche, setRecherche] = useState("");
-  const [tous, setTous] = useState(false);
-  const [comptes, setComptes] = useState<Map<string, CompteRequerant> | null>(null);
-  useEffect(() => {
-    void comptesRequerants().then(setComptes);
-  }, []);
-  const journeeDe = useMemo(() => journeeDesAvis(extraction?.journees ?? [], index), [extraction, index]);
-  const lignes = useMemo(
-    () => (statut === "pret" ? personnes(expertises, type, plage, journeeDe, client || null) : []),
-    [statut, expertises, type, plage, journeeDe, client],
-  );
-  const nomDe = (cle: string, nom: string) => (type === "requerant" ? comptes?.get(cle)?.nom || nom : nom);
-  const filtrees = lignes.filter((l) => !recherche || `${nomDe(l.cle, l.nom)} ${l.nom}`.toLowerCase().includes(recherche.toLowerCase()));
-  const visibles = tous ? filtrees : filtrees.slice(0, 15);
-  const l = LIBELLES_PERSONNE[type];
-
-  return (
-    <>
-      <Titre numero="04" titre="Comptes rendus individuels" />
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-          <div>
-            <SectionLabel>Par {l.un}</SectionLabel>
-            <p className="mt-1 text-[12.5px] text-muted-foreground">
-              Activité de chaque {l.un} sur la période choisie en haut de page{client ? `, pour ${client}` : ""} ; le compte rendu se règle encore à l'ouverture.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={recherche}
-              onChange={(e) => setRecherche(e.target.value)}
-              placeholder={`Chercher un ${l.un}`}
-              className="rounded-full border border-border bg-card px-3 py-1.5 text-[13px] text-avisdoc-ink"
-            />
-            <div className="flex gap-0.5 rounded-full border border-border bg-card p-0.5 text-[12px] font-semibold">
-              {(["requerant", "requis"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setType(v)}
-                  className={cn("rounded-full px-3 py-1 transition-colors", type === v ? "bg-avisdoc-ink text-white" : "text-muted-foreground hover:text-avisdoc-ink")}
-                >
-                  {capitale(LIBELLES_PERSONNE[v].des)}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        {statut !== "pret" ? (
-          <p className="px-5 py-4 text-[13px] text-muted-foreground">Lecture des expertises…</p>
-        ) : !filtrees.length ? (
-          <p className="px-5 py-4 text-[13px] text-muted-foreground">Aucun {l.un} avec des avis sur ces filtres.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[13px]">
-              <thead>
-                <tr className="text-[11.5px] text-muted-foreground">
-                  <th className="min-w-[220px] px-5 py-2.5 font-semibold">{capitale(l.un)}</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Avis</th>
-                  <th className="px-3 py-2.5 text-right font-semibold" title="Patients distincts de chaque journée (hors journée : de chaque mois), additionnés">Patients</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Journées</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Hors journée</th>
-                  <th className="px-3 py-2.5 font-semibold">Dernier avis</th>
-                  <th className="px-5 py-2.5 font-semibold">Compte rendu</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibles.map((p) => (
-                  <tr key={p.cle} className="border-t border-border">
-                    <td className="px-5 py-2.5">
-                      <div className="font-semibold text-avisdoc-ink">
-                        <NomPro nom={nomDe(p.cle, p.nom)} />
-                      </div>
-                      {type === "requerant" && nomDe(p.cle, p.nom) !== p.nom && <div className="text-[11.5px] text-muted-foreground">{nomPro(p.nom)}</div>}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(p.avis)}</td>
-                    <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(p.patients)}</td>
-                    <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(p.journees)}</td>
-                    <td className="px-3 py-2.5 text-right text-avisdoc-ink">{nombre(p.horsJournee)}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{jour(p.dernier, { day: "numeric", month: "short", year: "numeric" })}</td>
-                    <td className="px-5 py-2.5">
-                      <BoutonRapport nbAvis={p.avis} onClick={() => ouvrirCompteRendu(type, p.cle, plage, client || undefined)} libelle="Compte rendu" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {filtrees.length > visibles.length && (
-              <div className="border-t border-border px-5 py-2.5">
-                <button type="button" onClick={() => setTous(true)} className="text-[12.5px] font-semibold text-avisdoc-ink hover:underline">
-                  Voir les {filtrees.length} {l.des}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </Card>
-    </>
   );
 }
