@@ -54,6 +54,7 @@ import {
   HeartPulse,
   UserSearch,
   Wand2,
+  MailCheck,
 } from "lucide-react";
 import AvisdocLogo from "@/components/AvisdocLogo";
 import { cn } from "@/lib/utils";
@@ -176,6 +177,7 @@ const MENU: Entree[] = [
     { to: "/settings", label: "Réglages", icon: SlidersHorizontal },
     { to: "/typologies", label: "Typologies clients", icon: Tags },
     { to: "/affectations-journees", label: "Affectations des journées", icon: Wand2 },
+    { to: "/mails-automatiques", label: "E-mails automatiques", icon: MailCheck },
     { to: "/parametrage-veille", label: "Paramétrage veille", icon: Radar },
     { to: "/cpr", label: "CPR veille", icon: Calculator },
     { to: "/droits", label: "Droits d'accès", icon: KeyRound },

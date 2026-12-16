@@ -35,6 +35,7 @@ import JourneesRisque from "./pages/journees/Risque";
 import JourneesTcd from "./pages/journees/Tcd";
 import JourneesComptesRendus from "./pages/journees/ComptesRendus";
 import AffectationsJournees from "./pages/AffectationsJournees";
+import MailsAutomatiques from "./pages/MailsAutomatiques";
 import JourneesRapport from "./pages/journees/Rapport";
 import InfirmiereFiche from "./pages/infirmieres/Fiche";
 import Settings from "./pages/Settings";
@@ -207,6 +208,7 @@ function Gate() {
           <Route path="/cpr" element={<Garde module="admin"><VeilleCpr /></Garde>} />
           <Route path="/typologies" element={<Garde module="admin"><TypologiesClients /></Garde>} />
           <Route path="/affectations-journees" element={<Garde module="admin"><AffectationsJournees /></Garde>} />
+          <Route path="/mails-automatiques" element={<Garde module="admin"><MailsAutomatiques /></Garde>} />
           <Route path="*" element={<Accueil />} />
         </Route>
       </Routes>

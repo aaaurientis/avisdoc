@@ -17,6 +17,7 @@
 // ignore les grilles CSS et les polices du web.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -192,6 +193,9 @@ Deno.serve(async (req) => {
   // La réservation : la semaine (son vendredi) d'un seul geste, comme le récap du soir.
   let rendre: () => Promise<unknown> = async () => {};
   if (!essai && (jourSemaine !== 5 || h !== 19)) return json({ ok: true, ignore: `pas vendredi 19 h à Paris (${jour}, ${h} h)` });
+  // Hub › Admin › E-mails automatiques : coupé, ou d'autres destinataires (l'essai reste à ESSAI_A).
+  const reglage = await reglageMail(admin, "recap-semaine", DESTINATAIRES);
+  if (!essai && !reglage.actif) return json({ ok: true, ignore: "désactivé dans l'Admin" });
   const { data: avant, error: lecture } = await admin.from("admin_secrets_internes").select("valeur").eq("cle", "recap_semaine_dernier").maybeSingle();
   if (lecture) return json({ error: lecture.message }, 500);
   const precedent = avant?.valeur ?? "";
@@ -505,10 +509,10 @@ ${sectionDepenses}
     const envoi = await fetch("https://api.resend.com/emails/batch", {
       method: "POST",
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify((essai ? ESSAI_A : DESTINATAIRES).map((a) => ({ from: FROM, to: [a], subject: objet, html }))),
+      body: JSON.stringify((essai ? ESSAI_A : reglage.destinataires).map((a) => ({ from: FROM, to: [a], subject: objet, html }))),
     });
     if (!envoi.ok) throw new Error(`Resend ${envoi.status} : ${await envoi.text()}`);
-    return json({ ok: true, essai, objet, envoyes: (essai ? ESSAI_A : DESTINATAIRES).length, actions: actions.length, semaineSuivante: aVenir.length });
+    return json({ ok: true, essai, objet, envoyes: (essai ? ESSAI_A : reglage.destinataires).length, actions: actions.length, semaineSuivante: aVenir.length });
   } catch (e) {
     await rendre();
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

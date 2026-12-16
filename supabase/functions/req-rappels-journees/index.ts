@@ -12,6 +12,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { lireJourneesParEmail, s3Configure } from "../_shared/journees-export.ts";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
@@ -61,6 +62,8 @@ serve(async (req) => {
   if (!lu.colonneEmail) return json({ ok: true, envoyes: 0, info: "L'export n'a pas encore de colonne e-mail du requérant." });
 
   const admin = createClient(SB_URL, SERVICE);
+  // Hub › Admin › E-mails automatiques : demandes de compte rendu coupées.
+  if (!(await reglageMail(admin, "req-rappels-journees")).actif) return json({ ok: true, envoyes: 0, info: "Désactivé dans l'Admin." });
   const today = parisISO();
   const debut = moinsJours(today, FENETRE_JOURS);
   const { data: inscriptions } = await admin

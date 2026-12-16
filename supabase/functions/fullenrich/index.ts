@@ -17,6 +17,7 @@
 // par e-mail pro trouvé, 10 par mobile, rien si rien n'est trouvé).
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -92,10 +93,13 @@ async function poser(sb: SupabaseClient, cle: string, valeur: string) {
 async function alerter(sb: SupabaseClient, cle: string, sujet: string, texte: string) {
   // Une seule alerte de chaque sorte par mois.
   if ((await reglage(sb, cle)) === moisCle() || !RESEND_API_KEY) return;
+  // Hub › Admin › E-mails automatiques : coupée, ou d'autres destinataires.
+  const r_ = await reglageMail(sb, "alerte-fullenrich", ALERTE_A);
+  if (!r_.actif) return;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: FROM, to: ALERTE_A, subject: sujet, html: `<p style="font-family:Arial,sans-serif;font-size:14px;color:#16283C;">${texte}</p>` }),
+    body: JSON.stringify({ from: FROM, to: r_.destinataires, subject: sujet, html: `<p style="font-family:Arial,sans-serif;font-size:14px;color:#16283C;">${texte}</p>` }),
   });
   if (r.ok) await poser(sb, cle, moisCle());
 }
