@@ -86,6 +86,9 @@ export function centPourCent(valeurs: number[]): number[] {
   }
   return arrondis;
 }
+/** En-têtes du tableau du rapport client. */
+export const ENTETES_JOURNEES: [string, string, string, string, string] = ["Requérant / journée", "Lieu", "Patients vus", "Suivi nécessaire", "%"];
+
 /** Tout ce que le rapport affiche, calculé une fois (page et PDF disent la même chose). */
 export interface ContenuRapport {
   nomFichier: string;
@@ -101,6 +104,10 @@ export interface ContenuRapport {
   profil: Profil | null;
   /** Absent pour le rapport d'une seule journée. `niveau` 1 : créneau d'une journée regroupée. */
   journees: { date: string; lieu: string; patients: string; suivi: string; suiviP: string; niveau?: 0 | 1 }[] | null;
+  /** Titre du tableau (« Les journées » par défaut). */
+  titreTableau?: string;
+  /** En-têtes des cinq colonnes du tableau (par défaut : requérant / journée, lieu, patients vus, suivi, %). */
+  entetes?: [string, string, string, string, string];
   note: string;
   moisEdition: string;
 }
@@ -308,7 +315,8 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       doc.addPage();
       y = 18;
     }
-    y = titreSection(`0${numero++}`, "Les journées", y);
+    y = titreSection(`0${numero++}`, c.titreTableau ?? "Les journées", y);
+    const [e1, e2, e3, e4, e5] = c.entetes ?? ENTETES_JOURNEES;
     const colLieu = L + 42;
     const xPatients = R - 62;
     const xSuivi = R - 24;
@@ -319,11 +327,11 @@ export async function fabriquerPdfRapport(c: ContenuRapport): Promise<Blob> {
       doc.rect(L, y, LARGEUR, hEntete, "F");
       police("HG700", 8.3, "#ffffff");
       const yt = y + hEntete / 2 + 1.1; // centré verticalement
-      texte("Requérant / journée", L + 3, yt);
-      texte("Lieu", colLieu, yt);
-      texte("Patients vus", xPatients, yt, { align: "right" });
-      texte("Suivi nécessaire", xSuivi, yt, { align: "right" });
-      texte("%", R - 3, yt, { align: "right" });
+      texte(e1, L + 3, yt);
+      texte(e2, colLieu, yt);
+      texte(e3, xPatients, yt, { align: "right" });
+      texte(e4, xSuivi, yt, { align: "right" });
+      texte(e5, R - 3, yt, { align: "right" });
       y += hEntete;
     };
     entete();
