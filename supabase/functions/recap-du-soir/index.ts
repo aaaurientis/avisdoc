@@ -15,6 +15,7 @@
 // Ne dit que ce que la base contient : rien n'est estimé ni deviné.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -78,6 +79,9 @@ Deno.serve(async (req) => {
   const { jour, heure: h } = aParis(maintenant);
   // La tâche passe deux fois (17 h et 18 h UTC) : seule celle de 19 h à Paris envoie.
   if (h !== 19) return json({ ok: true, ignore: `il est ${h} h à Paris` });
+  // Hub › Admin › E-mails automatiques : coupé, ou d'autres destinataires.
+  const reglage = await reglageMail(admin, "recap-du-soir", DESTINATAIRES);
+  if (!reglage.actif) return json({ ok: true, ignore: "désactivé dans l'Admin" });
 
   // Le dernier récap : « jour|instant ». On réserve AUJOURD'HUI d'un seul geste
   // (mise à jour conditionnelle) : deux appels simultanés ne peuvent pas passer tous
@@ -227,11 +231,11 @@ Deno.serve(async (req) => {
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: FROM, to: DESTINATAIRES, subject: `AvisDoc Admin — le point du ${dateLongue}`, html }),
+    body: JSON.stringify({ from: FROM, to: reglage.destinataires, subject: `AvisDoc Admin — le point du ${dateLongue}`, html }),
   });
   if (!r.ok) {
     await rendre();
     return json({ error: `Resend ${r.status} : ${await r.text()}` }, 502);
   }
-  return json({ ok: true, envoye_a: DESTINATAIRES, jour });
+  return json({ ok: true, envoye_a: reglage.destinataires, jour });
 });

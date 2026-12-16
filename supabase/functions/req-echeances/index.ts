@@ -17,6 +17,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
@@ -98,6 +99,9 @@ serve(async (req) => {
   }
 
   const admin = createClient(SB_URL, SERVICE);
+  // Hub › Admin › E-mails automatiques : e-mails coupés. Les échéances (pièce expirée,
+  // suspension) s'appliquent toujours ; les rappels partiront quand ils seront réactivés.
+  const mailsActifs = (await reglageMail(admin, "req-echeances")).actif;
   const today = new Date().toISOString().slice(0, 10);
   const seuil = new Date(Date.now() + SEUIL_JOURS * 86_400_000).toISOString().slice(0, 10);
 
@@ -136,11 +140,11 @@ serve(async (req) => {
         });
       }
       expirees++;
-      if (!["refusee", "resiliee", "abandonnee"].includes(ins.etat) && (await expiree(ins.email, ins.prenom, p.type, fin))) {
+      if (mailsActifs && !["refusee", "resiliee", "abandonnee"].includes(ins.etat) && (await expiree(ins.email, ins.prenom, p.type, fin))) {
         await admin.from("req_pieces").update({ expiree_rappel_le: new Date().toISOString() }).eq("id", p.id);
         rappels++;
       }
-    } else if (fin <= seuil && !p.echeance_rappel_le && ins.etat === "active") {
+    } else if (mailsActifs && fin <= seuil && !p.echeance_rappel_le && ins.etat === "active") {
       // Bientôt échue : un rappel unique.
       const ok = await rappel(ins.email, ins.prenom, p.type, fin);
       await admin.from("req_pieces").update({ echeance_rappel_le: new Date().toISOString() }).eq("id", p.id);
@@ -160,7 +164,7 @@ serve(async (req) => {
   }
   const limite = new Date(Date.now() - RELANCE_EXPIREE_JOURS * 86_400_000).toISOString();
   let relances = 0;
-  for (const p of dernieres.values()) {
+  for (const p of mailsActifs ? dernieres.values() : []) {
     const ins = p.req_inscriptions;
     if (p.etat !== "expiree" || !p.date_fin) continue;
     if (["refusee", "resiliee", "abandonnee"].includes(ins.etat)) continue;

@@ -8,6 +8,7 @@
 // planifiée l'envoie, la fonction le compare. Il ne quitte jamais la base.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3";
+import { reglageMail } from "../_shared/mails-reglages.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -76,6 +77,8 @@ Deno.serve(async (req) => {
   const { data: secret } = await admin.from("admin_secrets_internes").select("valeur").eq("cle", "rappels_actions").maybeSingle();
   if (!secret?.valeur || req.headers.get("x-secret") !== secret.valeur) return json({ error: "non autorisé" }, 401);
   if (!RESEND_API_KEY) return json({ error: "RESEND_API_KEY non configurée" }, 500);
+  // Hub › Admin › E-mails automatiques : rappels coupés.
+  if (!(await reglageMail(admin, "rappels-actions")).actif) return json({ ok: true, ignore: "désactivé dans l'Admin" });
 
   const maintenant = Date.now();
   // Ce qui arrive dans les deux heures (et un peu plus), ou vient juste de passer.
