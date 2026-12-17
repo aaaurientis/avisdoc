@@ -167,7 +167,7 @@ function RapportComplet({ rapport, veille, crm }: { rapport: Rapport; veille: No
 
   const confie = (a: Article) => (prospectId: string, referent: string) => setStatuts((m) => new Map(m).set((a.entreprise ?? "").trim().toLowerCase(), confiee(prospectId, referent)));
   const carteArticle = (a: Article, cle: string) => (
-    <CarteArticle key={a.id} a={a} noms={noms} demarcher={A_DEMARCHER.has(cle)} statut={a.entreprise ? statuts.get(a.entreprise.trim().toLowerCase()) : undefined} onConfie={confie(a)} onRetrait={(x, quoi) => setArticles((l) => (quoi !== "remise" ? (l ?? []).filter((y) => y.id !== x.id) : [...(l ?? []), x]))} ouvrirDans={ouvrirDansCrm(cle)} />
+    <CarteArticle key={a.id} a={a} noms={noms} demarcher={A_DEMARCHER.has(cle)} collectivite={cle === "collectivites"} statut={a.entreprise ? statuts.get(a.entreprise.trim().toLowerCase()) : undefined} onConfie={confie(a)} onRetrait={(x, quoi) => setArticles((l) => (quoi !== "remise" ? (l ?? []).filter((y) => y.id !== x.id) : [...(l ?? []), x]))} ouvrirDans={ouvrirDansCrm(cle)} />
   );
 
   const points = pointsDe(rapport, veille, axeDe, crm);

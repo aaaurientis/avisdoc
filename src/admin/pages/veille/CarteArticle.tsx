@@ -12,6 +12,8 @@ import { confirmer } from "../../components/Confirmation";
 import { chargerMembres, nomLisible } from "../../lib/membres";
 import { confierArticle, dateCourte, dateEtHeure, nomDeSource, origineDe, retirerArticle, supprimerArticle, type Article, type Logo, type StatutEntreprise } from "../../lib/veille";
 import { useVueSeule } from "../../lib/lectureSeule";
+import { contexteCollectivite, habitants, LIBELLES_TYPE, taille, type Contexte } from "../../lib/collectivite";
+import { DEPARTEMENTS } from "../../../../supabase/functions/_shared/reseau-rpps";
 import { cn } from "@/lib/utils";
 
 /** Le logo de chaque réseau social, à ses couleurs. */
@@ -51,12 +53,14 @@ function LienProtege({ url }: { url: string }) {
 export type Retrait = "archivee" | "supprimee" | "remise";
 
 export default function CarteArticle({
-  a, noms, demarcher, statut, nouveau, archivee, onConfie, onRetrait, ouvrirDans,
+  a, noms, demarcher, collectivite = false, statut, nouveau, archivee, onConfie, onRetrait, ouvrirDans,
 }: {
   a: Article;
   noms: Map<string, string>;
   /** Une entreprise à démarcher : on peut la confier à un commercial. */
   demarcher: boolean;
+  /** Veille « Collectivités » : la collectivité citée et sa taille, sous le titre. */
+  collectivite?: boolean;
   /** Où elle en est chez AvisDoc : déjà cliente, au Pipeline, en Prospection. */
   statut?: StatutEntreprise;
   nouveau?: boolean;
@@ -167,6 +171,7 @@ export default function CarteArticle({
       </div>
       {a.urgent && a.urgence && <p className="mb-1 text-[13px] font-bold text-red-700 dark:text-red-400">{a.urgence}</p>}
       {a.entreprise && <p className="mb-0.5 text-[12px] font-bold text-avisdoc-teal">{a.entreprise}{a.ville ? ` · ${a.ville}` : ""}</p>}
+      {collectivite && <ContexteCollectivite entreprise={a.entreprise} ville={a.ville} />}
       <a href={a.url} target="_blank" rel="noreferrer" className="group inline text-[15px] font-bold leading-snug text-avisdoc-ink hover:text-avisdoc-teal">
         {a.titre_fr || a.titre} <ExternalLink className="inline size-3.5 align-baseline text-muted-foreground group-hover:text-avisdoc-teal" />
       </a>
@@ -302,5 +307,32 @@ function FenetreConfier({ a, onFermer, onConfie }: { a: Article; onFermer: () =>
         </button>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * La collectivité citée par un post (commune, intercommunalité, département, région) et sa taille :
+ * population légale (INSEE, par geo.api.gouv.fr). Rien n'est affiché si le post ne cite rien d'exploitable.
+ */
+function ContexteCollectivite({ entreprise, ville }: { entreprise: string | null; ville: string | null }) {
+  const [c, setC] = useState<Contexte | null | undefined>(undefined);
+  useEffect(() => {
+    let vivant = true;
+    void contexteCollectivite(entreprise, ville).then((x) => vivant && setC(x));
+    return () => {
+      vivant = false;
+    };
+  }, [entreprise, ville]);
+  if (c === undefined) return <p className="mb-1 text-[11.5px] text-muted-foreground">Collectivité citée : recherche…</p>;
+  if (!c) return null;
+  const deps = c.departements.map((d) => `${DEPARTEMENTS[d] ?? d} (${d})`).join(", ");
+  const mot = taille(c.type, c.population);
+  return (
+    <p className="mb-1 inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg bg-muted/60 px-2 py-1 text-[11.5px] text-avisdoc-ink">
+      <span className="font-bold">{LIBELLES_TYPE[c.type]} {c.type === "departement" ? "cité" : "citée"} :</span>
+      <span>{c.nom}{deps && c.type !== "departement" ? ` — ${deps}` : c.type === "departement" && c.departements[0] ? ` (${c.departements[0]})` : ""}</span>
+      {c.population !== null && <span>· {habitants(c.population)}{mot ? ` · ${mot}` : ""}</span>}
+      {c.homonymes > 0 && <span className="text-muted-foreground" title="D'autres communes portent ce nom : celle du département cité, sinon la plus peuplée, est retenue.">· {c.homonymes} homonyme{c.homonymes > 1 ? "s" : ""}</span>}
+    </p>
   );
 }
