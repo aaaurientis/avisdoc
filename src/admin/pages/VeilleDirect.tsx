@@ -161,6 +161,7 @@ export default function VeilleDirect() {
                 a={a}
                 noms={noms}
                 demarcher={A_DEMARCHER.has(axe(a))}
+                collectivite={axe(a) === "collectivites"}
                 nouveau={nouveauDans(a, onglet)}
                 statut={a.entreprise ? statuts.get(a.entreprise.trim().toLowerCase()) : undefined}
                 onConfie={(id, referent) => setStatuts((m) => new Map(m).set((a.entreprise ?? "").trim().toLowerCase(), confiee(id, referent)))}
